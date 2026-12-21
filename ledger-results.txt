@@ -1,0 +1,2 @@
+default {"cancel_pending": {}, "equity_usd": "0E-11", "flat": true, "max_hedge_us": 0, "open_orders": {}, "paid_fees_usd": "0", "peak_unhedged_btc": "0", "perp_btc": "0", "spot_btc": "0"}
+stress {"cancel_pending": {}, "equity_usd": "-0.69688147000000", "flat": false, "max_hedge_us": 171631, "open_orders": {"71": ["0.001", "44660", 160783112261]}, "paid_fees_usd": "0.4621142100", "peak_unhedged_btc": "0.001", "perp_btc": "-0.00300", "spot_btc": "0.003"}

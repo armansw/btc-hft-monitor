@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.tar.gz
+core
+evaluate
+features
+maker
+monitor
+risk
+holdout.txt
+depth.txt
+native.txt
+*.db
+*.sqlite
+*.lock
+session*.txt

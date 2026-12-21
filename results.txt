@@ -1,0 +1,17 @@
+python3 study.py
+train 37 test decisions 378 labeled 164
+coefficients [ 0.07604172  0.02905176 -0.00529644 -0.00969575 -0.00642403  0.05364999
+  0.09124563  0.02376408  0.01733582]
+mid MAE bp 0.155655 RMSE bp 0.512638
+v2 MAE bp 0.495720 RMSE bp 0.681094
+flow MAE bp 0.194328 RMSE bp 0.484463
+peak absolute forecast bp 0.239193
+latency_ms 5 priced 50
+fee_bp 4.5 forced_mean_net_bp -9.21943 above_fee 0 priced_above_fee 0
+fee_bp 5.0 forced_mean_net_bp -10.21943 above_fee 0 priced_above_fee 0
+latency_ms 25 priced 56
+fee_bp 4.5 forced_mean_net_bp -9.17995 above_fee 0 priced_above_fee 0
+fee_bp 5.0 forced_mean_net_bp -10.17995 above_fee 0 priced_above_fee 0
+latency_ms 100 priced 58
+fee_bp 4.5 forced_mean_net_bp -9.20844 above_fee 0 priced_above_fee 0
+fee_bp 5.0 forced_mean_net_bp -10.20844 above_fee 0 priced_above_fee 0

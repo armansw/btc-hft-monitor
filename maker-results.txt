@@ -1,0 +1,5 @@
+multilevel 6 touch only 421
+['default'] books=427 trades=139 quotes=0 blocked=828 fills=0 hedges=0 position=0 spot=0 net=0 equity=0 halted=0 pending=0
+labeled fills 0 mean gross markout bp NA
+['--stress'] books=427 trades=139 quotes=71 blocked=50 fills=10 hedges=9 position=-0.003 spot=0.003 net=0 equity=-0.69688147 halted=0 pending=0
+labeled fills 10 mean gross markout bp -0.5377850303362066
