@@ -125,3 +125,17 @@ def test_import_price_grid():
     from import_binance import grid
     assert grid(np.array([.001523, .00153])) == pytest.approx(1e-6)  # used to come out as 1000
     assert grid(np.array([67000.1, 67000.0])) == pytest.approx(.1) and grid(np.array([3000., 12000.])) == 1000
+
+
+def test_import_drops_empty_book(tmp_path):
+    pytest.importorskip('pyarrow')
+    import subprocess, zipfile
+    files = {'bookTicker': 'update_id,best_bid_price,best_bid_qty,best_ask_price,best_ask_qty,transaction_time,event_time\n'
+                           '1,0,0,0,0,1000,1001\n2,1.01,5,0,0,1002,1003\n3,1.01,5,1.03,5,1004,1005\n',
+             'aggTrades': 'agg_trade_id,price,quantity,first_trade_id,last_trade_id,transact_time,is_buyer_maker\n1,1.03,2,1,1,1006,false\n'}
+    for k, v in files.items():
+        with zipfile.ZipFile(tmp_path / f'NEWUSDT-{k}-2024-01-01.zip', 'w') as z:
+            z.writestr('x.csv', v)
+    r = subprocess.run([sys.executable, ROOT / 'import_binance.py', tmp_path / 'o.mmr', '--day', '2024-01-01', '--symbols', 'NEW',
+                        '--cache', tmp_path], capture_output=True, text=True)
+    assert r.returncode == 0 and 'NEWUSDT: 1 quotes, 1 trades' in r.stdout and 'tick 0.01' in r.stdout, r.stdout + r.stderr

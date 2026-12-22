@@ -114,7 +114,7 @@ What helps is a standby. Run a Consul cluster (3 small nodes, outside the tradin
 `/etc/systemd/system/mm.service.d/failover.conf`. Only the holder of the lock trades.
 
 * Server dies: the standby takes over in about 45 s, cancels the leftover orders and adopts the positions.
-  Until then, positions are unmanaged.
+  Until then, positions are unmanaged and the dead server's orders can still fill. Size positions so that this is bearable.
 * Risk limit hit: the halted instance keeps the lock until you delete `run/HALTED`. The standby must not start
   losing with a fresh limit. If the halted server also loses its lock, the standby does start, so react to the alert.
 * The daily loss baseline is stored per server. A takeover starts a new one.
@@ -160,7 +160,7 @@ Everything below is real market data through the pessimistic simulator. Nothing 
 **Hyperliquid, 71 coins, one hour, 22 December 2026**, 600 ms round trip, before the later simulator refinements: `none` 184 fills, -$0.74.
 Average price move one second after a fill: -4 bp. No usable linear signal. An hour is far too little to conclude anything.
 
-More strategies were tried and failed. [FINDINGS.md](FINDINGS.md) lists each with numbers, the traps, and what to try next.
+More strategies were tried. None passed; going against the crowd came closest. [FINDINGS.md](FINDINGS.md) lists each with numbers, the traps, and what to try next.
 
 ## Economics
 

@@ -87,6 +87,7 @@ def main():
         by = np.argsort(q.pop('update_id'), kind='stable')
         e = q['event_time'][by]
         by = by[np.append(e[1:] != e[:-1], True)]
+        by = by[(q['best_bid_price'][by] > 0) & (q['best_ask_price'][by] > 0)]  # before trading opens, sides are empty
         q = {k: v[by] for k, v in q.items()}
         x = np.maximum.accumulate(q['transaction_time']) * 1000
         t = np.maximum.accumulate(np.maximum(q['event_time'] * 1000, x))

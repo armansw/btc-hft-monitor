@@ -54,6 +54,7 @@ def test_standby_takes_over_after_a_crash(pair, tmp_path):
     assert not pair.trading('b')  # the lock holds it back
     subprocess.run(['pkill', '-9', '-f', str(tmp_path / 'a')], check=True)  # server gone: lock client and trader
     a.wait(5)
+    pair.debug('foreign')  # an order too far away to fill: the market may fill all the others before the takeover
     n = pair.debug()['orders']
     t = time.time()
     until(lambda: pair.trading('b') and pair.debug()['orders'] > n + 3, 90)
