@@ -266,7 +266,9 @@ struct Engine {
     double sig = m.sigma();
     if (halted || stopping || !fresh(m) || now - m.first < i64(cfg.warmup_s * SEC) || sig > cfg.max_sigma_bp || sig <= 0)
       return cancel_all(s);
-    if (now < b.bench && !b.pos) return cancel_all(s);  // benched symbols only work off their position
+    // Benched or tight symbols are not worth scarce requests; they only work off an existing position.
+    bool reduce_only = now < b.bench || m.spread.v < cfg.min_spread_bp;
+    if (reduce_only && !b.pos) return cancel_all(s);
     mm_features f;
     m.features(now, btc >= 0 ? &book[btc].mkt : nullptr, f);
     mm_signal g{0, 1, 1, 1};
@@ -302,7 +304,7 @@ struct Engine {
       double sz = round_sz(cfg.quote_usd / px, dec);
       if (sz * px < 10.5) sz = round_sz(10.5 / px, dec) + 1 / pow10i(dec);  // venue minimum is $10
       bool reducing = b.pos * side < 0;
-      bool want = (k ? g.quote_ask : g.quote_bid) && (now >= b.bench || reducing) &&
+      bool want = (k ? g.quote_ask : g.quote_bid) && (!reduce_only || reducing) &&
                   (reducing || (std::abs(b.pos) + sz) * px <= cfg.max_pos_usd);
       if (o.st == Slot::Live) {
         double drift = side * (o.px - px) / mid * 1e4;  // >0: resting price is now too generous

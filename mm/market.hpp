@@ -30,7 +30,7 @@ struct Market {
   i64 first = 0, last = 0, xbook = 0, ref_t = 0;
   double ref = 0, oracle = 0, funding = 0;
   Decay ofi, buy1, sell1, buy10, sell10;
-  Ema avg1, avg10, basis, var;
+  Ema avg1, avg10, basis, var, spread;
   double samp = 0; i64 samp_t = 0;
 
   bool ok() const { return nb && na && bid[0].px < ask[0].px; }
@@ -65,6 +65,7 @@ struct Market {
     }
     avg1.add(e.t, SEC, m);
     avg10.add(e.t, 10 * SEC, m);
+    spread.add(e.t, 60 * SEC, 1e4 * (ask[0].px - bid[0].px) / m);
   }
   // Returns false for events that must be ignored (older than the book we already hold).
   bool apply(const Event& e) {

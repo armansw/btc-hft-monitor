@@ -17,6 +17,7 @@
   "skew": 1,
   "net_skew": 0.5,
   "tol_bp": 1,
+  "min_spread_bp": 3,
   "max_sigma_bp": 15,
-  "rtt_ms": 400
+  "rtt_ms": 600
 }

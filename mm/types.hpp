@@ -98,8 +98,9 @@ struct Config {
   double max_gross_usd = 3000, max_net_usd = 1500, max_loss_usd = 50;  // whole book, worst case incl. open orders
   double maker_bp = 1.5, taker_bp = 4.5;
   double min_edge_bp = 1, vol_mult = 1, horizon_s = 5, skew = 1, net_skew = 0.5, tol_bp = 1;
+  double min_spread_bp = 3;   // only open positions where the average spread covers two maker fees; 0 = quote all
   double max_sigma_bp = 15;  // stand aside above this 1-second volatility
-  double stale_ms = 5000, warmup_s = 60, rtt_ms = 400;
+  double stale_ms = 5000, warmup_s = 60, rtt_ms = 600;
   // Venue allowance: an initial budget plus one request per dollar traded. We never plan to use more
   // than what is left spread over pace_h hours, so quoting degrades gradually instead of going dark.
   double request_budget = 10000, orders_per_min = 600, pace_h = 6;
@@ -128,7 +129,7 @@ struct Config {
             {"max_net_usd", &max_net_usd}, {"max_loss_usd", &max_loss_usd}, {"maker_bp", &maker_bp},
             {"taker_bp", &taker_bp}, {"min_edge_bp", &min_edge_bp}, {"vol_mult", &vol_mult},
             {"horizon_s", &horizon_s}, {"skew", &skew}, {"net_skew", &net_skew}, {"tol_bp", &tol_bp},
-            {"max_sigma_bp", &max_sigma_bp}, {"stale_ms", &stale_ms}, {"warmup_s", &warmup_s}, {"rtt_ms", &rtt_ms},
+            {"min_spread_bp", &min_spread_bp}, {"max_sigma_bp", &max_sigma_bp}, {"stale_ms", &stale_ms}, {"warmup_s", &warmup_s}, {"rtt_ms", &rtt_ms},
             {"request_budget", &request_budget}, {"orders_per_min", &orders_per_min}, {"pace_h", &pace_h}, {"bench_fills", &bench_fills},
             {"bench_s", &bench_s}, {"min_day_usd", &min_day_usd}, {"max_symbols", &max_symbols}};
   }

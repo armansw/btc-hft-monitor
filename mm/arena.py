@@ -54,7 +54,7 @@ def main():
     p.add_argument('--level', type=float, default=.01, help='chance of passing a worthless alpha')
     a = p.parse_args()
     config = json.loads(pathlib.Path(a.config).read_text())
-    rtt = float(config.get('rtt_ms', 400))
+    rtt = float(config.get('rtt_ms', 600))
 
     # Refuse to score a model on its own training data.
     for alpha in a.alphas:

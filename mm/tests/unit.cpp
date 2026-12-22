@@ -139,6 +139,9 @@ static void limits() {
   CHECK(s.gw.cancelled.size() == 2);
   Rig i; i.e.book[0].pos = i.e.book[0].inherited = -1; i.run(5);
   CHECK(!i.e.halted && std::abs(i.e.equity()) < .1);        // inherited short is not a loss
+  Config w = Rig::cfg(); w.min_spread_bp = 25;               // spread is 20 bp: too tight to be worth it
+  Rig k(w); k.run(5);
+  CHECK(k.gw.placed.empty());
   bool threw = false;
   try { Config::from({{"max_los_usd", 1}}); } catch (...) { threw = true; }
   CHECK(threw);

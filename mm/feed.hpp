@@ -136,7 +136,7 @@ struct Feed {
       for (Doc q : d["data"].get_array()) {
         e.sym = find(q);
         e.x = int64_t(q["time"]) * MS;
-        if (e.x < t - 10 * SEC) continue;  // history replayed on subscribe
+        if (e.x < t - 3 * SEC) continue;  // history replayed on subscribe must not fill simulated orders
         e.type = Ev::Trade; e.nb = 1; e.na = 0;
         e.side = std::string_view(q["side"]) == "B" ? 1 : -1;
         e.bid[0] = lvl(q, "px", "sz");

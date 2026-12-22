@@ -167,6 +167,12 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
   if (!journal) throw std::runtime_error("cannot create journal");
   eng.journal = journal.get();
   double day_value = 0;
+  i64 day = 0;
+  auto new_day = [&](double value) {
+    day = now_us() / SEC / 86400;
+    day_value = value;
+    write_atomic(dir / "day.json", Json{{"day", day}, {"start_value", value}}.dump());
+  };
   std::unordered_map<int, int> mismatch;
   if (live) {
     hl->check_clock();
@@ -177,10 +183,10 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
     eng.own_in_book = true;
     eng.requests_left = hl->requests();
     // The daily loss limit survives restarts: a crash loop must not reset it.
-    i64 day = now_us() / SEC / 86400;
+    day = now_us() / SEC / 86400;
     fs::path f = dir / "day.json";
     if (fs::exists(f)) { Json d = Json::parse(slurp(f)); if (d.at("day") == day) day_value = d.at("start_value"); }
-    if (!day_value) write_atomic(f, Json{{"day", day}, {"start_value", day_value = acc.value}}.dump());
+    if (!day_value) new_day(acc.value);
     eng.account_loss = day_value - acc.value;
     hl->on_report = [&](const Report& r) { q.push(r); };
     hl->on_account = [&](const Account& x) { q.push(x); };
@@ -211,6 +217,7 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
       else if (auto* x = std::get_if<Account>(&m)) {
         if (x->has_limit) eng.requests_left = x->requests_left;
         if (x->has_state) {
+          if (now_us() / SEC / 86400 != day) new_day(x->value);
           eng.account_loss = day_value - x->value;
           for (size_t i = 0; i < syms.size(); i++) {
             Book& b = eng.book[i];
