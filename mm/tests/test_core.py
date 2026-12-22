@@ -116,3 +116,12 @@ def test_research_finds_the_planted_signal(cfg):
     d = synth(cfg / 'o', 40, seconds=7200, lag=2, impact=3)
     m = {a: json.loads(mm('backtest', d, '--alpha', a).stdout) for a in ('none', cfg / 'm.json')}
     assert m[cfg / 'm.json']['markout_30s_bp'] > m['none']['markout_30s_bp']
+
+
+def test_import_price_grid():
+    np = pytest.importorskip('numpy')
+    pytest.importorskip('pyarrow')
+    sys.path.insert(0, str(ROOT))
+    from import_binance import grid
+    assert grid(np.array([.001523, .00153])) == pytest.approx(1e-6)  # used to come out as 1000
+    assert grid(np.array([67000.1, 67000.0])) == pytest.approx(.1) and grid(np.array([3000., 12000.])) == 1000

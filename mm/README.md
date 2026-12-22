@@ -160,8 +160,7 @@ Everything below is real market data through the pessimistic simulator. Nothing 
 **Hyperliquid, 71 coins, one hour, 22 December 2026**, 600 ms round trip, before the later simulator refinements: `none` 184 fills, -$0.74.
 Average price move one second after a fill: -4 bp. No usable linear signal. An hour is far too little to conclude anything.
 
-Where to look next, none of it tested: the other venue as a predictor (`refgap`, needs a server that can reach
-both), trade-size clustering, queue position, volatility regimes, several coins predicting each other.
+More strategies were tried and failed. [FINDINGS.md](FINDINGS.md) lists each with numbers, the traps, and what to try next.
 
 ## Economics
 

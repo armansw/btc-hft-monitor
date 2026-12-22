@@ -83,6 +83,21 @@ static void simulator() {
   s.on_event(book(6 * SEC, 99.90, 99.95, 10));
   CHECK(near(fills(), 15));                                 // IOC walks both visible levels
 }
+static void queue_credit() {  // cancellations behind and ahead of us cannot be told apart
+  for (double credit : {0., 1.}) {
+    Config c; c.rtt_ms = 100; c.queue_credit = credit;
+    Sim s(c, 1);
+    s.on_event(book(1 * SEC, 99.99, 100.01, 10));
+    s.place({1, 0, 1, 99.99, 5});
+    s.on_event(book(2 * SEC, 99.99, 100.01, 10));
+    s.on_event(book(3 * SEC, 99.99, 100.01, 30));           // 20 join behind us
+    s.on_event(book(4 * SEC, 99.99, 100.01, 15));           // half the queue cancels: 5 of our 10 on average
+    s.on_event(trade(5 * SEC, -1, 99.99, 7));
+    double q = 0;
+    for (auto& r : s.out) if (r.kind == Report::Fill) q += r.sz;
+    CHECK(near(q, credit ? 2 : 0));
+  }
+}
 struct Rig {
   Fake gw; Engine e; i64 t = 1000 * SEC;
   static Config cfg() { Config c; c.warmup_s = 2; c.vol_mult = 0; return c; }
@@ -180,6 +195,6 @@ static void own_quotes() {  // a lone improver must not outbid itself
   CHECK(r.gw.cancelled.empty());
 }
 int main(int, char** v) {
-  signing(v[1]); rounding(); fixed_grid(); funding(); simulator(); order_state(); limits(); own_quotes();
+  signing(v[1]); rounding(); fixed_grid(); funding(); simulator(); queue_credit(); order_state(); limits(); own_quotes();
   std::cout << "unit ok\n";
 }

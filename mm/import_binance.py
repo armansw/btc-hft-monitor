@@ -34,7 +34,8 @@ def fetch(kind, sym, day, cache, columns):
 def grid(x):
     """Largest decimal step that all values sit on."""
     for k in range(-3, 9):
-        if np.all(np.abs(x * 10.0 ** k - np.round(x * 10.0 ** k)) < 1e-4):
+        n = np.round(x * 10.0 ** k)
+        if np.all(n > 0) and np.all(np.abs(x * 10.0 ** k - n) < 1e-4):  # n > 0: tiny prices are not multiples of 1000
             return 10.0 ** -k
     raise SystemExit('no price grid')
 

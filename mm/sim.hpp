@@ -10,7 +10,8 @@
 #include "market.hpp"
 #include <deque>
 struct Sim : Gateway {
-  struct Rest { Order o; double ahead = 0; i64 since = 0; };
+  // shown: size last displayed at our price. traded: volume printed there since then.
+  struct Rest { Order o; double ahead = 0; i64 since = 0; double shown = 0, traded = 0; };
   struct Msg { i64 due; bool is_cancel; Order o; };
   struct Top { Lvl bid[DEPTH], ask[DEPTH]; int nb = 0, na = 0; i64 x = 0, full = 0; };
   Config cfg;
@@ -52,7 +53,7 @@ struct Sim : Gateway {
       return;
     }
     if (!n || o.side * (o.px - opp[0].px) >= 0) return emit(Report::Reject, o, o.px, o.sz);  // post-only
-    Rest x{o, 0, now};
+    Rest x{o, 0, now, 0, 0};
     const Lvl* own = o.side > 0 ? t.bid : t.ask;
     int depth = o.side > 0 ? t.nb : t.na;
     for (int i = 0; i < depth; i++) if (own[i].px == o.px) x.ahead = own[i].sz;
@@ -80,6 +81,7 @@ struct Sim : Gateway {
         double through = r[i].o.side * (r[i].o.px - px);
         if (r[i].o.side == e.side || through < 0) { i++; continue; }
         if (through > 0) { fill(r, i, r[i].o.sz); continue; }
+        r[i].traded += sz;
         double used = std::min(r[i].ahead, sz);
         r[i].ahead -= used;
         double q = std::min(sz - used, r[i].o.sz);
@@ -106,7 +108,14 @@ struct Sim : Gateway {
         const Lvl* own = o.side > 0 ? t.bid : t.ask;
         if (e.x >= r[i].since)
           for (int k = 0; k < (o.side > 0 ? t.nb : t.na); k++)
-            if (own[k].px == o.px) r[i].ahead = std::min(r[i].ahead, own[k].sz);
+            if (own[k].px == o.px) {
+              Rest& q = r[i];
+              double cancelled = q.shown - q.traded - own[k].sz;
+              if (cancelled > 0 && q.shown > 0 && q.ahead < 1e299)
+                q.ahead -= std::min(1., cfg.queue_credit) * cancelled * std::min(1., q.ahead / q.shown);
+              q.ahead = std::clamp(q.ahead, 0., own[k].sz);
+              q.shown = own[k].sz; q.traded = 0;
+            }
         i++;
       }
     }

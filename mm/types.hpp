@@ -121,6 +121,9 @@ struct Config {
   double stale_ms = 5000, warmup_s = 60, rtt_ms = 600;
   // Venue allowance: an initial budget plus one request per dollar traded. We never plan to use more
   // than what is left spread over pace_h hours, so quoting degrades gradually instead of going dark.
+  // Simulator only. Share of cancellations ahead of us that is credited, assuming they are spread evenly over
+  // the queue. 0 is pessimistic and what the evidence gate uses, 1 is the common textbook assumption.
+  double queue_credit = 0;
   double request_budget = 10000, orders_per_min = 600, pace_h = 6;
   double bench_fills = 40, bench_s = 3600;
   double min_day_usd = 500000, max_symbols = 120;
@@ -155,7 +158,7 @@ struct Config {
             {"taker_bp", &taker_bp}, {"min_edge_bp", &min_edge_bp}, {"vol_mult", &vol_mult},
             {"horizon_s", &horizon_s}, {"skew", &skew}, {"net_skew", &net_skew}, {"tol_bp", &tol_bp},
             {"min_spread_bp", &min_spread_bp}, {"max_sigma_bp", &max_sigma_bp}, {"stale_ms", &stale_ms}, {"warmup_s", &warmup_s}, {"rtt_ms", &rtt_ms},
-            {"request_budget", &request_budget}, {"orders_per_min", &orders_per_min}, {"pace_h", &pace_h}, {"bench_fills", &bench_fills},
+            {"request_budget", &request_budget}, {"orders_per_min", &orders_per_min}, {"pace_h", &pace_h}, {"queue_credit", &queue_credit}, {"bench_fills", &bench_fills},
             {"bench_s", &bench_s}, {"min_day_usd", &min_day_usd}, {"max_symbols", &max_symbols}};
   }
 };
