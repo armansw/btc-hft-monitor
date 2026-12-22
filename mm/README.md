@@ -51,7 +51,7 @@ Run everything from the repository root.
 5. **Testnet**, then mainnet. Use a dedicated account with only the money you accept losing, and an
    agent (API) key, which can trade but not withdraw. Keys come from the environment only.
    ```bash
-   HL_ADDRESS=0x... HL_AGENT_KEY=0x... mm/mm live --config mm/config.json --alpha mm/alphas/mine.json
+   HL_ADDRESS=0x... HL_AGENT_KEY=0x... mm/mm live --config mm/testnet.json --alpha mm/alphas/mine.json
    ```
    ```bash
    HL_ADDRESS=0x... HL_AGENT_KEY=0x... mm/mm live --mainnet --passport passport.json --config mm/config.json --alpha mm/alphas/mine.json
@@ -139,5 +139,6 @@ Treat a backtest as a reason to paper trade, and paper as a reason to trade smal
   the engine then runs without the reference features.
 * Cross-margin perps only. No spot, no hedging on a second venue, no sub-accounts or vaults.
 * The order path has been tested against a mock venue that verifies signatures with the official SDK and
-  injects disconnects and lost messages. It has **not** yet been run against the real testnet or mainnet.
+  injects disconnects and lost messages. The real testnet accepts its signatures (it recovers the right signer
+  for orders and cancels), but no order has rested or filled on a real venue yet.
 * The request allowance, minimum order size and fee defaults should be checked against the current venue documentation.
