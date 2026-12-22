@@ -40,7 +40,7 @@ inline void export_features(Reader& in, FILE* out) {
   vector<Market> m(in.syms.size());
   vector<i64> next(m.size());
   int btc = -1;
-  for (size_t i = 0; i < m.size(); i++) if (in.syms[i].name == "BTC") btc = int(i);
+  for (size_t i = 0; i < m.size(); i++) if (in.syms[i].is_btc()) btc = int(i);
   Event e;
   while (in.next(e)) {
     Market& k = m[e.sym];

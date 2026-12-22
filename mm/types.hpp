@@ -34,7 +34,8 @@ struct Event {
   Ev type = Ev::Book;
   int8_t side = 0;  // Trade only: aggressor, +1 buy, -1 sell
   uint8_t nb = 0, na = 0;
-  // Book/Bbo/Ref: levels. Trade: bid[0]={px,sz}. Ctx: bid[0]={oracle,mark}, ask[0]={hourly funding,0}.
+  // Book/Bbo/Ref: levels. Trade: bid[0]={px,sz}. Ctx: bid[0]={oracle,mark}, ask[0]={funding rate, next settlement in epoch
+  // seconds; 0 means every full hour}.
   Lvl bid[DEPTH], ask[DEPTH];
 };
 
@@ -42,12 +43,18 @@ struct Sym {
   string name, ref;  // ref: reference-venue ticker, empty when unavailable
   int asset = 0, sz_dec = 0;
   double day_usd = 0;
+  // Fixed venue grid (Binance). Zero: Hyperliquid's significant-figure rule with 10^-sz_dec lots.
+  double tick = 0, lot = 0;
+  double min_usd = 10;
+  bool is_btc() const { return name == "BTC" || name == "BTCUSDT"; }
 };
 inline void to_json(Json& j, const Sym& s) {
-  j = {{"name", s.name}, {"ref", s.ref}, {"asset", s.asset}, {"sz_dec", s.sz_dec}, {"day_usd", s.day_usd}};
+  j = {{"name", s.name}, {"ref", s.ref}, {"asset", s.asset}, {"sz_dec", s.sz_dec}, {"day_usd", s.day_usd},
+       {"tick", s.tick}, {"lot", s.lot}, {"min_usd", s.min_usd}};
 }
 inline void from_json(const Json& j, Sym& s) {
-  s = {j.at("name"), j.at("ref"), j.at("asset"), j.at("sz_dec"), j.at("day_usd")};
+  s = {j.at("name"), j.at("ref"), j.at("asset"), j.at("sz_dec"), j.at("day_usd"),
+       j.value("tick", 0.), j.value("lot", 0.), j.value("min_usd", 10.)};
 }
 
 // Hyperliquid perp prices: at most 5 significant figures and 6-szDecimals decimals; integers always allowed.
@@ -62,6 +69,17 @@ inline double round_px(double px, int sz_dec, int dir) {  // dir<0 down, dir>0 u
   return (dir < 0 ? std::floor(px * k + 1e-6) : std::ceil(px * k - 1e-6)) / k;
 }
 inline double round_sz(double sz, int sz_dec) { double k = pow10i(sz_dec); return std::floor(sz * k + 1e-6) / k; }
+// Same operations for any symbol.
+inline double grid(double v, double step, int dir) {
+  double n = v / step;
+  n = dir < 0 ? std::floor(n + 1e-6) : std::ceil(n - 1e-6);
+  double k = pow10i(std::max(0, int(std::ceil(-std::log10(step) - 1e-9))));
+  return std::round(n * step * k) / k;
+}
+inline double tick(double px, const Sym& s) { return s.tick ? s.tick : tick(px, s.sz_dec); }
+inline double lot(const Sym& s) { return s.lot ? s.lot : 1 / pow10i(s.sz_dec); }
+inline double round_px(double px, const Sym& s, int dir) { return s.tick ? grid(px, s.tick, dir) : round_px(px, s.sz_dec, dir); }
+inline double round_sz(double sz, const Sym& s, int dir = -1) { return grid(sz, lot(s), dir); }
 inline string wire(double v) {  // canonical decimal, identical to the SDK's float_to_wire
   char b[64];
   snprintf(b, sizeof b, "%.8f", v);
@@ -106,7 +124,10 @@ struct Config {
   double request_budget = 10000, orders_per_min = 600, pace_h = 6;
   double bench_fills = 40, bench_s = 3600;
   double min_day_usd = 500000, max_symbols = 120;
-  string symbols = "all", exclude, ref = "binance";
+  string venue = "hyperliquid", symbols = "all", exclude, ref = "binance";
+  static bool listed(const string& csv, const string& name) { return ("," + csv + ",").find("," + name + ",") != string::npos; }
+  bool excluded(const string& name) const { return listed(exclude, name); }
+  bool trades(const string& name) const { return !excluded(name) && (symbols == "all" || listed(symbols, name)); }
   static Config from(const Json& j) {
     Config c;
     for (auto& [k, v] : j.items()) c.set(k, v);
@@ -122,6 +143,10 @@ struct Config {
     if (k == "symbols") symbols = v;
     else if (k == "exclude") exclude = v;
     else if (k == "ref") ref = v;
+    else if (k == "venue") {
+      venue = v;
+      if (venue != "hyperliquid" && venue != "binance") throw std::runtime_error("venue must be hyperliquid or binance");
+    }
     else throw std::runtime_error("unknown config key " + k);  // a typo in a risk limit must not be silent
   }
   vector<std::pair<const char*, double*>> nums() {

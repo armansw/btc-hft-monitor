@@ -18,7 +18,10 @@ def load(path, horizon):
         out = pathlib.Path(tmp) / 'f'
         subprocess.run([MM, 'features', path, out], check=True)
         a = np.fromfile(out).reshape(-1, 3 + len(NAMES))
-    xs, ys, ts = [], [], []
+    with open(path, 'rb') as f:
+        n = int.from_bytes(f.read(11)[7:], 'little')
+        names = [s['name'] for s in json.loads(f.read(n))]
+    xs, ys, ts, ss = [], [], [], []
     for s in np.unique(a[:, 1]):
         r = a[a[:, 1] == s]
         j = np.searchsorted(r[:, 0], r[:, 0] + horizon)
@@ -27,7 +30,8 @@ def load(path, horizon):
         xs.append(r[ok, 3:])
         ys.append(1e4 * (r[j[ok], 2] / r[ok, 2] - 1))
         ts.append(r[ok, 0])
-    return np.vstack(xs), np.concatenate(ys), np.concatenate(ts)
+        ss += [names[int(s)]] * int(ok.sum())
+    return np.vstack(xs), np.concatenate(ys), np.concatenate(ts), np.array(ss)
 
 
 def main():
@@ -36,6 +40,7 @@ def main():
     p.add_argument('captures', nargs='+')
     p.add_argument('--horizon', type=float, default=5)
     p.add_argument('--features', default=','.join(SIGNED))
+    p.add_argument('--per-symbol', action='store_true', help='one set of weights per coin. Needs more data, fits tick size effects')
     p.add_argument('--ridge', type=float, default=1e-3)
     a = p.parse_args()
     use = a.features.split(',')
@@ -44,29 +49,33 @@ def main():
     x = np.vstack([q[0] for q in parts])[:, idx]
     y = np.concatenate([q[1] for q in parts])
     t = np.concatenate([q[2] for q in parts])
-    y = np.clip(y, *np.quantile(y, [.001, .999]))  # a few jumps must not decide the weights
-    scale = x.std(0)
-    scale[scale == 0] = np.inf  # constant feature: weight 0
+    sym = np.concatenate([q[3] for q in parts])
+    groups = {g: sym == g for g in dict.fromkeys(sym)} if a.per_symbol else {'all': np.ones(len(y), bool)}
 
     def fit(m):
-        z = x[m] / scale
-        return np.linalg.solve(z.T @ z + a.ridge * m.sum() * np.eye(len(use)), z.T @ y[m]) / scale
+        z, v = x[m], y[m]
+        v = np.clip(v, *np.quantile(v, [.001, .999]))  # a few jumps must not decide the weights
+        scale = z.std(0)
+        scale[scale < 1e-12] = np.inf  # constant feature: weight 0
+        z = z / scale
+        return np.linalg.solve(z.T @ z + a.ridge * m.sum() * np.eye(len(use)), z.T @ v) / scale
 
     # Last 30% of time held out, with an embargo so labels do not overlap. A diagnostic, not the gate.
     cut = np.quantile(t, .7)
-    b = fit(t < cut - a.horizon)
-    m = t >= cut
-    pred = x[m] @ b
-    ic = float(np.corrcoef(pred, y[m])[0, 1]) if pred.std() else 0.0
-    print(f'{len(y)} rows, held-out correlation {ic:.4f}, R2 {1 - np.mean((y[m] - pred) ** 2) / np.mean(y[m] ** 2):.5f}')
-    for lo in (1, 2, 3):
-        k = abs(pred) > lo
-        print(f'  |prediction| > {lo} bp: {k.mean():.2%} of rows, realized move in its direction '
-              f'{np.mean(np.sign(pred[k]) * y[m][k]) if k.any() else 0:.3f} bp')
-    w = fit(np.ones(len(y), bool))
-    for n, v, s in sorted(zip(use, w, scale), key=lambda q: -abs(q[1] * q[2] if np.isfinite(q[2]) else 0)):
-        print(f'  {n:8s} {v:+.5f}')
-    json.dump(dict(horizon_s=a.horizon, clip_bp=10, coef=dict(zip(use, map(float, w))),
+    pred = np.zeros(len(y))
+    for g in groups.values():
+        pred[g] = x[g] @ fit(g & (t < cut - a.horizon))
+    for name, g in [*groups.items(), *([('all', np.ones(len(y), bool))] if a.per_symbol else [])]:
+        m = g & (t >= cut)
+        p, v = pred[m], y[m]
+        ic = float(np.corrcoef(p, v)[0, 1]) if len(p) > 2 and p.std() else 0.0
+        print(f'{name}: {len(p)} held-out rows, held-out correlation {ic:.4f}, R2 {1 - np.mean((v - p) ** 2) / np.mean(v ** 2):.5f}')
+        for lo in (1, 2, 3):
+            k = abs(p) > lo
+            print(f'  |prediction| > {lo} bp: {k.mean():.2%} of rows, realized move in its direction '
+                  f'{np.mean(np.sign(p[k]) * v[k]) if k.any() else 0:.3f} bp')
+    w = {n: dict(zip(use, map(float, fit(g)))) for n, g in groups.items()}
+    json.dump(dict(horizon_s=a.horizon, clip_bp=10, coef={} if a.per_symbol else w['all'], **(dict(per_symbol=w) if a.per_symbol else {}),
                    trained_on=[pathlib.Path(c).name for c in a.captures]), open(a.out, 'w'), indent=1)
 
 

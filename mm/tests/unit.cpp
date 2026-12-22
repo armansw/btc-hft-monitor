@@ -38,6 +38,15 @@ static void rounding() {
   CHECK(near(round_px(123456.4, 0, -1), 123456));    // integers beyond 5 figures stay legal
   CHECK(near(round_px(0.3, 1, -1), 0.3) && near(round_sz(0.29999999999, 1), 0.3) && near(round_sz(1.19, 1), 1.1));
 }
+static void fixed_grid() {  // Binance: tick, lot and minimum come from the venue
+  Sym s; s.name = "X"; s.tick = .05; s.lot = .001; s.min_usd = 5;
+  CHECK(near(round_px(10.07, s, -1), 10.05) && near(round_px(10.07, s, 1), 10.1) && near(round_px(10.05, s, -1), 10.05));
+  CHECK(near(round_sz(1.2349, s), 1.234) && near(round_sz(1.2341, s, 1), 1.235) && tick(10, s) == .05);
+  s.tick = .0000001;
+  CHECK(wire(round_px(.0012345678, s, 1)) == "0.0012346");
+  s.tick = 1; s.lot = 1;
+  CHECK(near(round_px(93211.7, s, -1), 93211) && near(round_sz(2.9, s), 2));
+}
 static void simulator() {
   Config c; c.rtt_ms = 100;
   Sim s(c, 1);
@@ -50,14 +59,14 @@ static void simulator() {
   CHECK(fills() == 0);                                      // 10 ahead, 8 traded
   s.on_event(book(SEC + 210 * MS, 99.99, 100.01, 1));
   s.on_event(trade(SEC + 220 * MS, -1, 99.99, 2));
-  CHECK(fills() == 0);                                      // cancels ahead of us earn no credit
+  CHECK(near(fills(), 1));                                  // 2 were left ahead, but only 1 is displayed: 1 ahead, 1 for us
   s.on_event(trade(SEC + 230 * MS, 1, 99.99, 50));
   CHECK(fills() == 0);                                      // a buy aggressor cannot fill a bid
   s.on_event(trade(SEC + 240 * MS, -1, 99.99, 3));
   CHECK(near(fills(), 3));
   s.cancel(0, 1);
   s.on_event(trade(SEC + 250 * MS, -1, 99.98, .1));
-  CHECK(near(fills(), 2));                                  // traded through while the cancel was in flight
+  CHECK(near(fills(), 1));                                  // traded through while the cancel was in flight
   s.place({2, 0, 1, 99.99, 5});
   s.on_event(book(2 * SEC, 99.90, 99.95));
   bool fine = false;
@@ -142,9 +151,24 @@ static void limits() {
   Config w = Rig::cfg(); w.min_spread_bp = 25;               // spread is 20 bp: too tight to be worth it
   Rig k(w); k.run(5);
   CHECK(k.gw.placed.empty());
+  Config o = Rig::cfg(); o.symbols = "S1";                  // others are data only
+  Rig q(o, 3); q.run(5);
+  CHECK(q.gw.placed.size() == 2 && q.gw.placed[0].sym == 1 && q.gw.placed[1].sym == 1);
   bool threw = false;
   try { Config::from({{"max_los_usd", 1}}); } catch (...) { threw = true; }
   CHECK(threw);
+}
+static void funding() {
+  Rig r; r.run(3);
+  r.e.book[0].pos = 1; r.e.book[0].cash = -100;
+  auto ctx = [&](double rate, double next) {
+    Event e; e.t = e.x = r.t += SEC; e.type = Ev::Ctx; e.nb = e.na = 1; e.bid[0] = {100, 100}; e.ask[0] = {rate, next};
+    r.e.on_event(e);
+  };
+  ctx(.001, 28800); ctx(.002, 28800);
+  CHECK(r.e.book[0].st.funding == 0);
+  ctx(-.5, 57600);                                          // settled at the rate shown before, not the new one
+  CHECK(near(r.e.book[0].st.funding, .2));
 }
 static void own_quotes() {  // a lone improver must not outbid itself
   Rig r; r.e.own_in_book = true; r.run(5);
@@ -156,6 +180,6 @@ static void own_quotes() {  // a lone improver must not outbid itself
   CHECK(r.gw.cancelled.empty());
 }
 int main(int, char** v) {
-  signing(v[1]); rounding(); simulator(); order_state(); limits(); own_quotes();
+  signing(v[1]); rounding(); fixed_grid(); funding(); simulator(); order_state(); limits(); own_quotes();
   std::cout << "unit ok\n";
 }

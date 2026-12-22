@@ -30,7 +30,7 @@ enum {
   F_RET10,     /* mid minus its 10 s average */
   F_BTC1,      /* BTC mid minus its 1 s average, same venue */
   F_BTCREF,    /* BTC reference gap */
-  F_FUNDING,   /* hourly funding rate */
+  F_FUNDING,   /* funding rate per interval: hourly on Hyperliquid, usually 8 h on Binance */
   F_PREMIUM,   /* mid vs oracle */
   F_SPREAD,    /* quoted spread */
   F_SIGMA,     /* 1-second volatility */

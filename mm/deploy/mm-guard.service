@@ -1,0 +1,20 @@
+[Unit]
+Description=Market maker watchdog, cancels all orders if the trading process stops responding
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=mm
+EnvironmentFile=/etc/mm/env
+ExecStart=/opt/mm/mm guard --dir /var/lib/mm/run $MM_GUARD_ARGS
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+StateDirectory=mm
+
+[Install]
+WantedBy=multi-user.target

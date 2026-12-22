@@ -24,10 +24,12 @@ inline void splice(Lvl* s, int& n, const Lvl& top, int dir) {
   std::copy_n(keep, k, s + 1);
   n = k + 1;
 }
+
+constexpr i64 DEPTH_LIFE = 2 * SEC;  // below the touch, levels not confirmed by a full book for this long are forgotten
 struct Market {
   Lvl bid[DEPTH], ask[DEPTH];
   int nb = 0, na = 0;
-  i64 first = 0, last = 0, xbook = 0, ref_t = 0;
+  i64 first = 0, last = 0, xbook = 0, xfull = 0, ref_t = 0;
   double ref = 0, oracle = 0, funding = 0;
   Decay ofi, buy1, sell1, buy10, sell10;
   Ema avg1, avg10, basis, var, spread;
@@ -41,10 +43,11 @@ struct Market {
     Lvl b0 = bid[0], a0 = ask[0];
     bool had = ok();
     if (e.type == Ev::Book) {
-      nb = e.nb; na = e.na;
+      nb = e.nb; na = e.na; xfull = e.x;
       std::copy_n(e.bid, DEPTH, bid);
       std::copy_n(e.ask, DEPTH, ask);
     } else {
+      if (e.x - xfull > DEPTH_LIFE) nb = e.nb ? 0 : std::min(nb, 1), na = e.na ? 0 : std::min(na, 1);
       if (e.nb) splice(bid, nb, e.bid[0], 1);
       if (e.na) splice(ask, na, e.ask[0], -1);
     }

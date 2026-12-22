@@ -1,0 +1,22 @@
+[Unit]
+Description=Market data recorder, one capture per UTC day
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=mm
+# No keys needed. Ends at 00:00 UTC; systemd then starts the next file.
+ExecStart=/bin/bash -c 'exec /opt/mm/mm record /var/lib/mm/data/$(date -u +%%Y%%m%%dT%%H%%M%%S).mmr --config /etc/mm/config.json --seconds $((86400 - $(date +%%s) %% 86400))'
+ExecStartPre=/bin/mkdir -p /var/lib/mm/data
+Restart=always
+RestartSec=2
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+StateDirectory=mm
+
+[Install]
+WantedBy=multi-user.target

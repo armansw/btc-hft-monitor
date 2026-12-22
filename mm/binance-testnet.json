@@ -1,0 +1,21 @@
+{
+  "venue": "binance",
+  "symbols": "all",
+  "min_day_usd": 1000000,
+  "max_symbols": 30,
+  "ref": "none",
+  "quote_usd": 60,
+  "max_pos_usd": 200,
+  "max_gross_usd": 2000,
+  "max_net_usd": 1000,
+  "max_loss_usd": 50,
+  "maker_bp": 2,
+  "taker_bp": 5,
+  "min_spread_bp": 0,
+  "max_sigma_bp": 100,
+  "warmup_s": 15,
+  "stale_ms": 15000,
+  "request_budget": 1000000000,
+  "orders_per_min": 600,
+  "rtt_ms": 500
+}

@@ -1,8 +1,8 @@
 // Pessimistic exchange simulator behind the same Gateway interface as the live venue.
 //
 // * Every order and cancel takes one full round trip (rtt_ms) before it has any effect.
-// * New orders join the back of the displayed queue. The queue ahead shrinks only by trades:
-//   cancellations ahead of us are never credited, since they cannot be observed.
+// * New orders join the back of the displayed queue. The queue ahead shrinks by trades, and is never
+//   longer than the size displayed at our price. Any smaller cancellation ahead of us is not credited.
 // * A trade through our price, or a book that crosses it, fills us completely. That is
 //   exactly the adverse fill a maker gets in reality.
 // * Trades fill at most their printed size. We never move the market or attract flow.
@@ -10,9 +10,9 @@
 #include "market.hpp"
 #include <deque>
 struct Sim : Gateway {
-  struct Rest { Order o; double ahead = 0; };
+  struct Rest { Order o; double ahead = 0; i64 since = 0; };
   struct Msg { i64 due; bool is_cancel; Order o; };
-  struct Top { Lvl bid[DEPTH], ask[DEPTH]; int nb = 0, na = 0; i64 x = 0; };
+  struct Top { Lvl bid[DEPTH], ask[DEPTH]; int nb = 0, na = 0; i64 x = 0, full = 0; };
   Config cfg;
   vector<Top> top;
   vector<vector<Rest>> rest;
@@ -52,7 +52,7 @@ struct Sim : Gateway {
       return;
     }
     if (!n || o.side * (o.px - opp[0].px) >= 0) return emit(Report::Reject, o, o.px, o.sz);  // post-only
-    Rest x{o, 0};
+    Rest x{o, 0, now};
     const Lvl* own = o.side > 0 ? t.bid : t.ask;
     int depth = o.side > 0 ? t.nb : t.na;
     for (int i = 0; i < depth; i++) if (own[i].px == o.px) x.ahead = own[i].sz;
@@ -92,16 +92,22 @@ struct Sim : Gateway {
       t.x = e.x;
       if (e.type == Ev::Book) {
         std::copy_n(e.bid, DEPTH, t.bid); std::copy_n(e.ask, DEPTH, t.ask);
-        t.nb = e.nb; t.na = e.na;
+        t.nb = e.nb; t.na = e.na; t.full = e.x;
       } else {
+        if (e.x - t.full > DEPTH_LIFE) t.nb = e.nb ? 0 : std::min(t.nb, 1), t.na = e.na ? 0 : std::min(t.na, 1);
         if (e.nb) splice(t.bid, t.nb, e.bid[0], 1);
         if (e.na) splice(t.ask, t.na, e.ask[0], -1);
       }
       for (size_t i = 0; i < r.size();) {
         const Order& o = r[i].o;
         bool crossed = o.side > 0 ? t.na && t.ask[0].px <= o.px : t.nb && t.bid[0].px >= o.px;
-        if (crossed) fill(r, i, o.sz);
-        else i++;
+        if (crossed) { fill(r, i, o.sz); continue; }
+        // Only books stamped after our arrival may shorten the queue.
+        const Lvl* own = o.side > 0 ? t.bid : t.ask;
+        if (e.x >= r[i].since)
+          for (int k = 0; k < (o.side > 0 ? t.nb : t.na); k++)
+            if (own[k].px == o.px) r[i].ahead = std::min(r[i].ahead, own[k].sz);
+        i++;
       }
     }
   }

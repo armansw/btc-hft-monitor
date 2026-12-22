@@ -4,26 +4,17 @@
 // Everything ambiguous (lost acks, reconnects, position drift) is settled over HTTP by one worker thread.
 // Orders carry expiresAfter, so an order the venue does not know after that time can never appear later.
 #pragma once
-#include "feed.hpp"
+#include "live.hpp"
 #include "sign.hpp"
 #include <condition_variable>
 #include <unordered_set>
-struct Account {
-  i64 t = 0;
-  bool has_state = false, has_limit = false;
-  double value = 0, requests_left = 0;
-  std::unordered_map<int, double> pos;
-};
-struct Hl : Gateway {
+struct Hl : Live {
   static constexpr u64 EXPIRE_MS = 4000;
   Host host;
   string user;
-  const vector<Sym>& syms;
+  const vector<Sym> syms;  // own copy: guard passes a temporary
   Signer signer;
   Ws ws;
-  std::function<void(const Report&)> on_report;
-  std::function<void(const Account&)> on_account;
-  std::function<void()> on_disconnect;
 
   Hl(Host h, bool mainnet, string addr, const string& key, const vector<Sym>& s)
       : host(h), user(std::move(addr)), syms(s), signer(key, mainnet), ws(h, "/ws"), prefix_(u64(now_us())), since_(now_us()) {
@@ -39,7 +30,7 @@ struct Hl : Gateway {
     if (j.at("status") != "ok") throw std::runtime_error("exchange: " + j.dump());
     return j.at("response");
   }
-  int cancel_everything() {  // returns how many orders were open
+  int cancel_everything() override {
     int found = 0;
     for (int pass = 0; pass < 3; pass++) {
       Json open = info(host, {{"type", "openOrders"}, {"user", user}});
@@ -56,7 +47,7 @@ struct Hl : Gateway {
     }
     throw std::runtime_error("orders still open after three cancel attempts");
   }
-  Account state() {
+  Account state() override {
     Account a;
     a.t = now_us();
     Json j = info(host, {{"type", "clearinghouseState"}, {"user", user}});
@@ -65,24 +56,34 @@ struct Hl : Gateway {
     for (auto& p : j.at("assetPositions")) {
       auto it = by_name_.find(p.at("position").at("coin").get<string>());
       if (it != by_name_.end()) a.pos[it->second] = num(p.at("position").at("szi"));
-      else foreign_ = true;
+      else throw std::runtime_error("account holds a position outside the traded universe: " + p.at("position").at("coin").get<string>());
     }
     return a;
   }
-  bool foreign_positions() const { return foreign_; }
-  double requests() {
+  double requests() override {
     Json j = info(host, {{"type", "userRateLimit"}, {"user", user}});
     return j.at("nRequestsCap").get<double>() + j.value("nRequestsSurplus", 0.) - j.at("nRequestsUsed").get<double>();
   }
-  void check_clock() {
+  void preflight() override {
     i64 a = now_us();
     double t = info(host, {{"type", "exchangeStatus"}}).at("time").get<double>();
     double off = std::abs(double(a + now_us()) / 2 / MS - t);
     if (off > 1500) throw std::runtime_error("local clock is off by " + std::to_string(int(off)) + " ms, fix NTP first");
   }
 
+  void close_all() override {
+    Json mids = info(host, {{"type", "allMids"}});
+    vector<Order> v;
+    for (auto& [s, p] : state().pos) {
+      auto& y = syms[size_t(s)];
+      int side = p > 0 ? -1 : 1;
+      v.push_back({u64(now_us()) + v.size(), s, side, round_px(num(mids.at(y.name)) * (1 + side * .01), y, side), std::abs(p), true});
+    }
+    if (!v.empty()) act(order_action(v));
+  }
+
   // ---- live session
-  void start() {
+  void start() override {
     ws.ping = R"({"method":"ping"})";
     ws.on_open = [this] {
       vector<string> v;
@@ -105,7 +106,7 @@ struct Hl : Gateway {
     ws.start();
     worker_ = std::thread([this] { work(); });
   }
-  void stop() {
+  void stop() override {
     if (!worker_.joinable()) return;
     ws.stop();
     { std::lock_guard g(m_); quit_ = true; }
@@ -120,7 +121,7 @@ struct Hl : Gateway {
     { std::lock_guard g(m_); queries_.push_back({s, id}); }
     cv_.notify_one();
   }
-  void flush() {
+  void flush() override {
     if (cancels_.empty() && alo_.empty() && ioc_.empty()) return;
     if (!ws.up) {  // cancels are not lost: the disconnect sweep pulls everything
       for (auto* v : {&alo_, &ioc_}) {
@@ -154,7 +155,6 @@ struct Hl : Gateway {
   u64 prefix_;
   i64 since_;
   std::unordered_map<string, int> by_name_;
-  std::atomic<bool> foreign_{false};
   std::atomic<u64> last_nonce_{0};
   vector<Order> alo_, ioc_;
   vector<std::pair<int, u64>> cancels_;
@@ -235,6 +235,7 @@ struct Hl : Gateway {
         auto& o = u.at("order");
         u64 id = from_cloid(o);
         auto it = by_name_.find(o.at("coin").get<string>());
+        if (!id && u.at("status") == "open" && o.at("timestamp").get<i64>() * MS > since_) on_foreign(o.at("coin"));
         if (!id || it == by_name_.end()) continue;
         oid_to_id_[o.at("oid").get<u64>()] = id;
         status(u.at("status"), id, it->second, num(o.at("sz")), t, false);

@@ -9,6 +9,7 @@
 #include <boost/beast/ssl.hpp>
 #include <deque>
 #include <functional>
+#include <map>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -67,7 +68,8 @@ inline net::awaitable<void> connect_tls(Tls& s, Host h) {
   co_await s.async_handshake(net::ssl::stream_base::client, net::use_awaitable);
 }
 // One request on a fresh connection. Throws on any failure, including a non-200 answer.
-inline string https(const Host& h, const string& path, const string& body = "") {
+inline string https(const Host& h, const string& path, const string& body = "", http::verb verb = http::verb::unknown,
+                    const string& key = "") {
   net::io_context io;
   auto ctx = tls_context();
   string out;
@@ -75,7 +77,9 @@ inline string https(const Host& h, const string& path, const string& body = "") 
   net::co_spawn(io, [&]() -> net::awaitable<void> {
     Tls s(io, ctx);
     co_await connect_tls(s, h);
-    http::request<http::string_body> q{body.empty() ? http::verb::get : http::verb::post, path, 11};
+    if (verb == http::verb::unknown) verb = body.empty() ? http::verb::get : http::verb::post;
+    http::request<http::string_body> q{verb, path, 11};
+    if (!key.empty()) q.set("X-MBX-APIKEY", key);
     q.set(http::field::host, h.header());
     q.set(http::field::user_agent, "mm");
     q.set(http::field::content_type, "application/json");
@@ -88,7 +92,7 @@ inline string https(const Host& h, const string& path, const string& body = "") 
     r.body_limit(64 << 20);
     co_await http::async_read(s, b, r, net::use_awaitable);
     if (r.get().result_int() != 200)
-      throw std::runtime_error(h.name + path + " HTTP " + std::to_string(r.get().result_int()) + " " +
+      throw std::runtime_error(h.name + path.substr(0, path.find('?')) + " HTTP " + std::to_string(r.get().result_int()) + " " +
                                r.get().body().substr(0, 200));
     out = std::move(r.get().body());
   }, [&](std::exception_ptr e) { err = e; });
@@ -102,10 +106,11 @@ class Ws {
   std::function<vector<string>()> on_open = [] { return vector<string>{}; };
   std::function<void(std::string_view, i64)> on_msg;
   std::function<void()> on_down = [] {};
+  std::function<string()> path;  // evaluated before every connection attempt
   string ping;  // application-level heartbeat, sent every 20 s when set
   std::atomic<bool> up{false};
 
-  Ws(Host h, string path) : host_(std::move(h)), path_(std::move(path)), ctx_(tls_context()) {}
+  Ws(Host h, string p) : path([p] { return p; }), host_(std::move(h)), ctx_(tls_context()) {}
   ~Ws() { stop(); }
   void start() {
     net::co_spawn(io_, loop(), net::detached);
@@ -123,7 +128,6 @@ class Ws {
  private:
   using Stream = ws::stream<Tls>;
   Host host_;
-  string path_;
   net::io_context io_;
   net::ssl::context ctx_;
   std::thread th_;
@@ -158,12 +162,13 @@ class Ws {
     int fails = 0;
     for (;;) {
       try {
+        string target = path();
         auto s = std::make_shared<Stream>(io_, ctx_);
         co_await connect_tls(s->next_layer(), host_);
         beast::get_lowest_layer(*s).expires_never();
         s->set_option(ws::stream_base::timeout{std::chrono::seconds(10), std::chrono::seconds(15), true});
         s->read_message_max(16 << 20);
-        co_await s->async_handshake(host_.header(), path_, net::use_awaitable);
+        co_await s->async_handshake(host_.header(), target, net::use_awaitable);
         s_ = s; q_.clear(); writing_ = false;
         for (auto& m : on_open()) enqueue(m);
         up = true; fails = 0;

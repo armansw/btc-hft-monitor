@@ -25,7 +25,8 @@ struct Book {  // everything we hold for one symbol
   Slot slot[3];
   double pos = 0, cash = 0, inherited = 0;  // inherited: position from before this session, not yet valued
   Stats st;
-  i64 backoff = 0, bench = 0, last_fill = 0, hour = 0;
+  i64 backoff = 0, bench = 0, last_fill = 0, settle = 0;
+  double rate = 0;
   int rejects = 0;
   double edge_n = 0, edge_sum = 0, edge_sq = 0;  // net bp per fill at 30 s, for benching
 };
@@ -34,6 +35,7 @@ struct Engine {
   Config cfg;
   vector<Sym> syms;
   vector<Book> book;
+  vector<bool> trades;  // false: data only, e.g. BTC as market factor
   vector<std::unique_ptr<Alpha>> alpha;
   Gateway& gw;
   bool own_in_book = false;  // live only: the public book contains our own orders
@@ -51,7 +53,8 @@ struct Engine {
 
   Engine(Config c, vector<Sym> s, vector<std::unique_ptr<Alpha>> a, Gateway& g)
       : cfg(c), syms(std::move(s)), book(syms.size()), alpha(std::move(a)), gw(g), requests_left(c.request_budget) {
-    for (size_t i = 0; i < syms.size(); i++) if (syms[i].name == "BTC") btc = int(i);
+    for (size_t i = 0; i < syms.size(); i++) if (syms[i].is_btc()) btc = int(i);
+    for (auto& x : syms) trades.push_back(cfg.trades(x.name));
     tokens = token_cap = double(2 * syms.size());  // room for one quote pair per symbol at start
   }
 
@@ -182,13 +185,13 @@ struct Engine {
     Book& b = book[e.sym];
     bool usable = b.mkt.apply(e);
     if (b.inherited && b.mkt.ok()) b.cash -= b.inherited * b.mkt.mid(), b.inherited = 0;
-    if (e.type == Ev::Ctx && b.mkt.ok()) {  // hourly funding: longs pay when positive
-      i64 h = e.t / (3600 * SEC);
-      if (b.hour && h != b.hour && b.pos) {
-        double f = b.pos * e.bid[0].px * e.ask[0].px;
+    if (e.type == Ev::Ctx && b.mkt.ok()) {  // funding: longs pay when positive, at the rate last seen before settlement
+      i64 next = e.ask[0].sz ? i64(e.ask[0].sz) : (e.t / (3600 * SEC) + 1) * 3600;
+      if (b.settle && next > b.settle && b.pos) {
+        double f = b.pos * e.bid[0].px * b.rate;
         b.cash -= f; b.st.funding += f;
       }
-      b.hour = h;
+      b.settle = next; b.rate = e.ask[0].px;
     }
     if (usable && e.type != Ev::Ctx) quote(e.sym);
     if (now - timer >= 100 * MS) on_timer(now);
@@ -246,9 +249,9 @@ struct Engine {
     if (!b.pos || b.slot[0].st || b.slot[1].st || b.slot[2].st || now < b.backoff || !fresh(b.mkt)) return;
     int side = b.pos > 0 ? -1 : 1;
     double px = (side > 0 ? b.mkt.ask[0].px : b.mkt.bid[0].px) * (1 + side * .005);
-    double sz = round_sz(std::abs(b.pos), syms[s].sz_dec);
+    double sz = round_sz(std::abs(b.pos), syms[s]);
     b.backoff = now + 2 * SEC;
-    if (sz > 0) place(s, 2, side, round_px(px, syms[s].sz_dec, side), sz, true);
+    if (sz > 0) place(s, 2, side, round_px(px, syms[s], side), sz, true);
   }
   bool no_orders() const {
     for (auto& b : book) for (auto& s : b.slot) if (s.st) return false;
@@ -267,7 +270,7 @@ struct Engine {
     if (halted || stopping || !fresh(m) || now - m.first < i64(cfg.warmup_s * SEC) || sig > cfg.max_sigma_bp || sig <= 0)
       return cancel_all(s);
     // Benched or tight symbols are not worth scarce requests; they only work off an existing position.
-    bool reduce_only = now < b.bench || m.spread.v < cfg.min_spread_bp;
+    bool reduce_only = !trades[size_t(s)] || now < b.bench || m.spread.v < cfg.min_spread_bp;
     if (reduce_only && !b.pos) return cancel_all(s);
     mm_features f;
     m.features(now, btc >= 0 ? &book[btc].mkt : nullptr, f);
@@ -288,8 +291,8 @@ struct Engine {
     for (auto& x : book) if (x.pos) net += x.pos * x.mkt.mid();
     double inv = b.pos * mid / cfg.max_pos_usd * cfg.skew + net / cfg.max_net_usd * cfg.net_skew;
     double fair = g.pred_bp - std::clamp(inv, -2., 2.) * half;  // bp from mid, inventory shifts both quotes
-    int dec = syms[s].sz_dec;
-    double tk = tick(mid, dec);
+    const Sym& y = syms[s];
+    double tk = tick(mid, y);
     double scarce = 1 - std::clamp(tokens / token_cap, 0., 1.);  // short on requests: chase the price less
     for (int k = 0; k < 2; k++) {
       int side = k ? -1 : 1;
@@ -300,9 +303,9 @@ struct Engine {
       if (side * (px - cap) > 0) px = cap;
       double lim = k ? m.bid[0].px + tk : m.ask[0].px - tk;  // stay passive
       if (side * (px - lim) > 0) px = lim;
-      px = round_px(px, dec, -side);
-      double sz = round_sz(cfg.quote_usd / px, dec);
-      if (sz * px < 10.5) sz = round_sz(10.5 / px, dec) + 1 / pow10i(dec);  // venue minimum is $10
+      px = round_px(px, y, -side);
+      double sz = round_sz(cfg.quote_usd / px, y);
+      if (sz * px < y.min_usd * 1.05) sz = round_sz(y.min_usd * 1.05 / px, y, 1);  // venue minimum order value
       bool reducing = b.pos * side < 0;
       bool want = (k ? g.quote_ask : g.quote_bid) && (!reduce_only || reducing) &&
                   (reducing || (std::abs(b.pos) + sz) * px <= cfg.max_pos_usd);

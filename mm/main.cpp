@@ -1,3 +1,4 @@
+#include "binance.hpp"
 #include "hl.hpp"
 #include "run.hpp"
 #include "synth.hpp"
@@ -16,6 +17,7 @@ static std::atomic<int> g_signal{0};
 
 static const char* USAGE = R"(usage: mm COMMAND [args] [--config FILE] [--set key=value ...]
   universe                            list the perps that would be traded
+  ping [--seconds N]                  measure feed and order latency from this machine
   record FILE [--seconds N]           capture public data for research
   backtest FILE [--alpha A] [--json OUT] [--journal OUT] [--block SECONDS]
   features FILE OUT                   export features for model fitting
@@ -23,10 +25,13 @@ static const char* USAGE = R"(usage: mm COMMAND [args] [--config FILE] [--set ke
   paper [--alpha A] [--seconds N]     real market data, simulated orders
   live [--alpha A] [--seconds N]      real orders on testnet
   live --mainnet --passport FILE      real money. --no-passport skips the evidence check
+  live ... --hold                     after a halt keep running, idle, until run/HALTED is deleted (for failover)
   guard [--mainnet]                   separate watchdog: cancels all orders if `live` stops responding
   flatten [--mainnet]                 cancel all orders and close all positions
 alpha A: none, weights.json or plugin.so. Files are written to --dir (default ./run).
-live, guard and flatten read HL_ADDRESS and HL_AGENT_KEY from the environment.
+record, paper and universe use mainnet data unless --testnet is given.
+The config key `venue` picks the exchange. Credentials come from the environment:
+  hyperliquid: HL_ADDRESS, HL_AGENT_KEY    binance: BINANCE_API_KEY, BINANCE_API_SECRET
 )";
 
 struct Args {
@@ -36,7 +41,7 @@ struct Args {
   string get(const string& k, const string& d) const { auto i = opt.find(k); return i == opt.end() ? d : i->second; }
 };
 static Args parse(int c, char** v, Json& cfg) {
-  static const std::set<string> flags{"mainnet", "no-passport"},
+  static const std::set<string> flags{"mainnet", "testnet", "no-passport", "hold"},
       valued{"config", "set", "seconds", "alpha", "json", "journal", "block", "seed", "lag", "n", "impact", "dir", "passport", "host"};
   Args a;
   vector<string> sets;
@@ -74,9 +79,11 @@ static void alert(const string& msg) {  // MM_ALERT_CMD receives the message as 
     if (posix_spawnp(&p, c, nullptr, nullptr, av, environ)) std::cerr << "WARN alert command failed" << std::endl;
   }
 }
-static Host venue(const Args& a) {
-  return Host(a.get("host", a.has("mainnet") || (a.pos[0] != "live" && a.pos[0] != "guard" && a.pos[0] != "flatten")
-                                ? "api.hyperliquid.xyz" : "api.hyperliquid-testnet.xyz"));
+static Hosts venue(const Args& a, const Config& c) {
+  bool trading = a.pos[0] == "live" || a.pos[0] == "guard" || a.pos[0] == "flatten";
+  Hosts h(c.venue, a.has("mainnet") || (!trading && !a.has("testnet")));
+  if (a.has("host")) h.rest = h.stream = h.orders = Host(a.get("host", ""));
+  return h;
 }
 static string env(const char* k) {
   const char* v = getenv(k);
@@ -84,8 +91,15 @@ static string env(const char* k) {
   return v;
 }
 
+static std::unique_ptr<Live> connect(const Args& a, const Config& c, const vector<Sym>& syms) {
+  Hosts h = venue(a, c);
+  if (c.venue == "binance") return std::make_unique<Binance>(h, env("BINANCE_API_KEY"), env("BINANCE_API_SECRET"), syms, c);
+  return std::make_unique<Hl>(h.rest, a.has("mainnet"), env("HL_ADDRESS"), env("HL_AGENT_KEY"), syms);
+}
+
 struct Down {};
-using Msg = std::variant<Event, Report, Account, Down>;
+struct Foreign { string what; };
+using Msg = std::variant<Event, Report, Account, Down, Foreign>;
 struct Queue {
   std::mutex m;
   std::condition_variable cv;
@@ -104,9 +118,9 @@ struct Queue {
 
 static int record(const Args& a, const Config& cfg) {
   Queue q;
-  auto syms = universe(venue(a), cfg);
+  auto syms = universe(venue(a, cfg), cfg);
   Writer w(a.pos.at(1), syms);
-  Feed feed(venue(a), syms, [&](const Event& e) { q.push(e); });
+  Feed feed(venue(a, cfg), cfg.venue, syms, [&](const Event& e) { q.push(e); });
   i64 end = now_us() + i64(std::stod(a.get("seconds", "1e9")) * SEC), next = 0, n = 0, last = 0;
   vector<Msg> batch;
   while (!g_signal && now_us() < end) {
@@ -127,6 +141,40 @@ static int record(const Args& a, const Config& cfg) {
   return n ? 0 : 1;
 }
 
+// Latency as the strategy experiences it. feed: exchange timestamp to our receipt (needs a synced clock).
+// order: round trip on the connection that carries orders. rtt_ms in the config should cover both.
+static int ping(const Args& a, Config cfg) {
+  cfg.ref = "none"; cfg.max_symbols = std::min(cfg.max_symbols, 10.);
+  Hosts h = venue(a, cfg);
+  auto syms = universe(h, cfg);
+  std::mutex m;
+  vector<double> feed_ms, order_ms;
+  i64 sent = 0;
+  Feed feed(h, cfg.venue, syms, [&](const Event& e) {
+    if (e.type != Ev::Bbo) return;
+    std::lock_guard g(m); feed_ms.push_back(double(e.t - e.x) / MS);
+  });
+  bool bn = cfg.venue == "binance";
+  Ws w(h.orders, bn ? "/ws-fapi/v1" : "/ws");
+  w.on_msg = [&](std::string_view, i64 t) { std::lock_guard g(m); if (sent) order_ms.push_back(double(t - sent) / MS), sent = 0; };
+  w.start();
+  i64 end = now_us() + i64(std::stod(a.get("seconds", "20")) * SEC);
+  while (!g_signal && now_us() < end) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    if (!w.up) continue;
+    { std::lock_guard g(m); if (sent) continue; sent = now_us(); }
+    w.send(bn ? R"({"id":"1","method":"ping"})" : R"({"method":"ping"})");
+  }
+  feed.stop(); w.stop();
+  if (feed_ms.empty() || order_ms.empty()) throw std::runtime_error("no samples");
+  auto q = [](vector<double>& v, double p) { std::sort(v.begin(), v.end()); return v[size_t(p * double(v.size() - 1))]; };
+  printf("           median      p90      p99  samples\n");
+  printf("feed  %9.1f%9.1f%9.1f%9zu  ms\n", q(feed_ms, .5), q(feed_ms, .9), q(feed_ms, .99), feed_ms.size());
+  printf("order %9.1f%9.1f%9.1f%9zu  ms round trip\n", q(order_ms, .5), q(order_ms, .9), q(order_ms, .99), order_ms.size());
+  printf("set rtt_ms to at least %.0f\n", std::ceil(q(feed_ms, .9) + q(order_ms, .9)));
+  return 0;
+}
+
 // Passport: arena.py's signed-off evidence for exactly this alpha file and this config.
 static void check_passport(const Args& a, const Config&, const Json& raw, const string& alpha) {
   if (a.has("no-passport")) { std::cerr << "WARN trading real money without evidence of an edge" << std::endl; return; }
@@ -144,18 +192,25 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
   int lock = open((dir / "lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
   if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) throw std::runtime_error("another instance is using " + dir.string());
   string alpha = a.get("alpha", "none");
+  // Behind a failover lock, exiting after a halt would hand the account to the standby, which would start
+  // losing with a fresh limit. With --hold we keep the process, and so the lock, until a human deletes HALTED.
+  auto hold = [&] {
+    std::cerr << "holding until " << (dir / "HALTED").string() << " is deleted" << std::endl;
+    while (!g_signal && fs::exists(dir / "HALTED")) std::this_thread::sleep_for(std::chrono::seconds(1));
+  };
   if (live) {
+    if (a.has("hold") && fs::exists(dir / "HALTED")) hold();
     if (fs::exists(dir / "HALTED")) throw std::runtime_error("previous session halted: " + slurp(dir / "HALTED") + "Investigate, then delete " + (dir / "HALTED").string());
     if (a.has("mainnet")) check_passport(a, cfg, raw, alpha);
   }
-  Host host = venue(a);
+  Hosts host = venue(a, cfg);
   auto syms = universe(host, cfg);
   Queue q;
   std::unique_ptr<Sim> sim;
-  std::unique_ptr<Hl> hl;
+  std::unique_ptr<Live> hl;
   Gateway* gw;
   if (live) {
-    hl = std::make_unique<Hl>(host, a.has("mainnet"), env("HL_ADDRESS"), env("HL_AGENT_KEY"), syms);
+    hl = connect(a, cfg, syms);
     gw = hl.get();
   } else {
     sim = std::make_unique<Sim>(cfg, syms.size());
@@ -175,11 +230,10 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
   };
   std::unordered_map<int, int> mismatch;
   if (live) {
-    hl->check_clock();
+    hl->preflight();
     if (int n = hl->cancel_everything()) std::cerr << "cancelled " << n << " leftover orders" << std::endl;
     Account acc = hl->state();
-    if (hl->foreign_positions()) throw std::runtime_error("account holds positions outside the traded universe, close them first");
-    if (acc.value <= 0) throw std::runtime_error("account has no perp collateral");
+    if (acc.value <= 0) throw std::runtime_error("account has no futures collateral");
     eng.own_in_book = true;
     eng.requests_left = hl->requests();
     // The daily loss limit survives restarts: a crash loop must not reset it.
@@ -191,12 +245,13 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
     hl->on_report = [&](const Report& r) { q.push(r); };
     hl->on_account = [&](const Account& x) { q.push(x); };
     hl->on_disconnect = [&] { q.push(Down{}); };
+    hl->on_foreign = [&](const string& s) { q.push(Foreign{s}); };
     for (auto& [s, p] : acc.pos) {
       eng.book[size_t(s)].pos = eng.book[size_t(s)].inherited = p;
       std::cerr << "inherited position " << syms[size_t(s)].name << " " << p << std::endl;
     }
   }
-  auto feed = std::make_unique<Feed>(host, syms, [&](const Event& e) { q.push(e); });
+  auto feed = std::make_unique<Feed>(host, cfg.venue, syms, [&](const Event& e) { q.push(e); });
   if (live) hl->start();
   i64 end = now_us() + i64(std::stod(a.get("seconds", "1e9")) * SEC), next = 0, stop_by = 0, last = 0;
   bool told = false;
@@ -228,7 +283,8 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
             else if (++mismatch[int(i)] >= 3) eng.adopt_position(int(i), pos), mismatch.erase(int(i));
           }
         }
-      } else eng.on_disconnect(now_us());
+      } else if (auto* o = std::get_if<Foreign>(&m)) eng.halt("another client is trading this account (" + o->what + ")");
+      else eng.on_disconnect(now_us());
     }
     eng.on_timer(now_us());
     if (hl) hl->flush();
@@ -273,13 +329,13 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
   r["t"] = now_us() / SEC; r["mode"] = "stopped";
   write_atomic(dir / "status.json", r.dump(1));
   std::cout << r.dump(1) << std::endl;
+  if (live && eng.halted && a.has("hold")) hold();
   return rc;
 }
 
-static int guard(const Args& a) {
+static int guard(const Args& a, const Config& cfg) {
   fs::path f = fs::path(a.get("dir", "run")) / "status.json";
-  vector<Sym> none;
-  Hl hl(venue(a), a.has("mainnet"), env("HL_ADDRESS"), env("HL_AGENT_KEY"), none);
+  auto hl = connect(a, cfg, {});
   std::cerr << "guarding " << f << std::endl;
   bool fired = false;
   while (!g_signal) {
@@ -289,7 +345,7 @@ static int guard(const Args& a) {
       Json s = Json::parse(slurp(f));
       bool stale = s.at("mode") != "stopped" && now_us() / SEC - s.at("t").get<i64>() > 10;
       if (stale && !fired) {
-        int n = hl.cancel_everything();  // throws and is retried until it works
+        int n = hl->cancel_everything();  // throws and is retried until it works
         fired = true;
         alert("trading process stopped responding, guard cancelled " + std::to_string(n) + " orders. Positions are NOT closed.");
       }
@@ -299,27 +355,18 @@ static int guard(const Args& a) {
   return 0;
 }
 
-static int flatten(const Args& a) {
-  Host h = venue(a);
-  vector<Sym> syms;
-  Json u = info(h, {{"type", "meta"}}).at("universe");
-  for (size_t i = 0; i < u.size(); i++) syms.push_back({u[i].at("name"), "", int(i), u[i].at("szDecimals"), 0});
-  Hl hl(h, a.has("mainnet"), env("HL_ADDRESS"), env("HL_AGENT_KEY"), syms);
-  hl.cancel_everything();
-  for (int pass = 0; pass < 3; pass++) {
-    auto st = hl.state();
-    if (st.pos.empty()) { std::cerr << "flat" << std::endl; return 0; }
-    Json mids = info(h, {{"type", "allMids"}});
-    vector<Order> v;
-    for (auto& [s, p] : st.pos) {
-      auto& y = syms[size_t(s)];
-      int side = p > 0 ? -1 : 1;
-      v.push_back({u64(v.size() + 1 + size_t(pass) * 1000), s, side, round_px(num(mids.at(y.name)) * (1 + side * .01), y.sz_dec, side), std::abs(p), true});
-    }
-    std::cerr << hl.act(hl.order_action(v)).dump() << std::endl;
+static int flatten(const Args& a, Config cfg) {
+  cfg.symbols = "all"; cfg.exclude = ""; cfg.ref = "none"; cfg.min_day_usd = 0;  // close anything, traded or not
+  cfg.max_symbols = 10000; cfg.max_pos_usd = 1e9;
+  auto syms = universe(venue(a, cfg), cfg);
+  auto hl = connect(a, cfg, syms);
+  hl->cancel_everything();
+  for (int pass = 0; pass < 4; pass++) {
+    if (hl->state().pos.empty()) { std::cerr << "flat" << std::endl; return 0; }
+    if (pass == 3) break;
+    hl->close_all();
     std::this_thread::sleep_for(std::chrono::seconds(1));
   }
-  if (hl.state().pos.empty()) return 0;
   std::cerr << "positions remain, inspect the account" << std::endl;
   return 1;
 }
@@ -334,13 +381,14 @@ int main(int argc, char** argv) try {
   for (int s : {SIGINT, SIGTERM}) signal(s, [](int n) { if (g_signal.exchange(n)) _exit(130); });
   const string& c = a.pos[0];
   if (c == "universe") {
-    for (auto& s : universe(venue(a), cfg)) printf("%-10s $%.1fM/day  ref %s\n", s.name.c_str(), s.day_usd / 1e6, s.ref.empty() ? "-" : s.ref.c_str());
+    for (auto& s : universe(venue(a, cfg), cfg)) printf("%-10s $%.1fM/day  ref %s\n", s.name.c_str(), s.day_usd / 1e6, s.ref.empty() ? "-" : s.ref.c_str());
     return 0;
   }
   if (c == "record") return record(a, cfg);
   if (c == "paper" || c == "live") return trade(a, cfg, raw, c == "live");
-  if (c == "guard") return guard(a);
-  if (c == "flatten") return flatten(a);
+  if (c == "ping") return ping(a, cfg);
+  if (c == "guard") return guard(a, cfg);
+  if (c == "flatten") return flatten(a, cfg);
   if (c == "synth") {
     synth(a.pos.at(1), std::stoull(a.get("seed", "1")), std::stod(a.get("seconds", "3600")), std::stod(a.get("lag", "0")), std::stoi(a.get("n", "8")), std::stod(a.get("impact", "0")));
     return 0;
