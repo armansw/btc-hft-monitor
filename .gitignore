@@ -14,3 +14,11 @@ native.txt
 *.sqlite
 *.lock
 session*.txt
+mm/mm
+mm/tests/unit
+mm/alphas/*.so
+*.mmr
+run/
+passport.json
+arena-ledger.json
+.pytest_cache/

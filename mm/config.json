@@ -1,0 +1,22 @@
+{
+  "symbols": "all",
+  "exclude": "",
+  "min_day_usd": 500000,
+  "max_symbols": 120,
+  "ref": "binance",
+  "quote_usd": 15,
+  "max_pos_usd": 45,
+  "max_gross_usd": 3000,
+  "max_net_usd": 1500,
+  "max_loss_usd": 50,
+  "maker_bp": 1.5,
+  "taker_bp": 4.5,
+  "min_edge_bp": 1,
+  "vol_mult": 1,
+  "horizon_s": 5,
+  "skew": 1,
+  "net_skew": 0.5,
+  "tol_bp": 1,
+  "max_sigma_bp": 15,
+  "rtt_ms": 400
+}

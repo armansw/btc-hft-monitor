@@ -1,0 +1,140 @@
+// Shared vocabulary: normalized market events, order reports, venue rounding, config.
+#pragma once
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <string>
+#include <vector>
+using std::string;
+using std::vector;
+using Json = nlohmann::json;
+using i64 = int64_t;
+using u64 = uint64_t;
+constexpr i64 MS = 1000, SEC = 1000000;  // all times are microseconds since epoch
+
+// Wall-clock microseconds that can never run backwards (NTP steps would corrupt decay and timeouts).
+inline i64 now_us() {
+  using namespace std::chrono;
+  static const i64 base = duration_cast<microseconds>(system_clock::now().time_since_epoch()).count() -
+                          duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+  return base + duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+struct Lvl { double px = 0, sz = 0; };
+constexpr int DEPTH = 5;
+enum class Ev : uint8_t { Book = 1, Bbo, Trade, Ref, Ctx };
+struct Event {
+  i64 t = 0;  // local receive time
+  i64 x = 0;  // exchange time
+  uint16_t sym = 0;
+  Ev type = Ev::Book;
+  int8_t side = 0;  // Trade only: aggressor, +1 buy, -1 sell
+  uint8_t nb = 0, na = 0;
+  // Book/Bbo/Ref: levels. Trade: bid[0]={px,sz}. Ctx: bid[0]={oracle,mark}, ask[0]={hourly funding,0}.
+  Lvl bid[DEPTH], ask[DEPTH];
+};
+
+struct Sym {
+  string name, ref;  // ref: reference-venue ticker, empty when unavailable
+  int asset = 0, sz_dec = 0;
+  double day_usd = 0;
+};
+inline void to_json(Json& j, const Sym& s) {
+  j = {{"name", s.name}, {"ref", s.ref}, {"asset", s.asset}, {"sz_dec", s.sz_dec}, {"day_usd", s.day_usd}};
+}
+inline void from_json(const Json& j, Sym& s) {
+  s = {j.at("name"), j.at("ref"), j.at("asset"), j.at("sz_dec"), j.at("day_usd")};
+}
+
+// Hyperliquid perp prices: at most 5 significant figures and 6-szDecimals decimals; integers always allowed.
+inline int px_decimals(double px, int sz_dec) {
+  int digits = int(std::floor(std::log10(px) + 1e-12)) + 1;
+  return std::clamp(5 - digits, 0, std::max(0, 6 - sz_dec));
+}
+inline double pow10i(int n) { return std::pow(10., n); }
+inline double tick(double px, int sz_dec) { return 1 / pow10i(px_decimals(px, sz_dec)); }
+inline double round_px(double px, int sz_dec, int dir) {  // dir<0 down, dir>0 up
+  double k = pow10i(px_decimals(px, sz_dec));
+  return (dir < 0 ? std::floor(px * k + 1e-6) : std::ceil(px * k - 1e-6)) / k;
+}
+inline double round_sz(double sz, int sz_dec) { double k = pow10i(sz_dec); return std::floor(sz * k + 1e-6) / k; }
+inline string wire(double v) {  // canonical decimal, identical to the SDK's float_to_wire
+  char b[64];
+  snprintf(b, sizeof b, "%.8f", v);
+  string s = b;
+  while (s.back() == '0') s.pop_back();
+  if (s.back() == '.') s.pop_back();
+  return s == "-0" ? "0" : s;
+}
+
+struct Order {
+  u64 id = 0;
+  int sym = 0, side = 0;  // +1 buy, -1 sell
+  double px = 0, sz = 0;
+  bool ioc = false;  // false: post-only. true: reduce-only immediate-or-cancel, used only to flatten
+};
+struct Report {
+  // Done: order left the book with `sz` never filled. Fills may arrive before or after it.
+  // Open: a status query found the order still resting (a cancel was lost).
+  enum Kind : uint8_t { Ack, Reject, Fill, Done, Open } kind;
+  u64 id = 0;
+  int sym = 0, side = 0;
+  double px = 0, sz = 0, fee = 0;
+  i64 t = 0;
+};
+struct Gateway {
+  virtual ~Gateway() = default;
+  virtual void place(const Order&) = 0;
+  virtual void cancel(int sym, u64 id) = 0;
+  virtual void query(int sym, u64 id) = 0;  // resolve an order whose state is unknown
+};
+
+struct Config {
+  double quote_usd = 15, max_pos_usd = 45;                         // per symbol
+  double max_gross_usd = 3000, max_net_usd = 1500, max_loss_usd = 50;  // whole book, worst case incl. open orders
+  double maker_bp = 1.5, taker_bp = 4.5;
+  double min_edge_bp = 1, vol_mult = 1, horizon_s = 5, skew = 1, net_skew = 0.5, tol_bp = 1;
+  double max_sigma_bp = 15;  // stand aside above this 1-second volatility
+  double stale_ms = 5000, warmup_s = 60, rtt_ms = 400;
+  // Venue allowance: an initial budget plus one request per dollar traded. We never plan to use more
+  // than what is left spread over pace_h hours, so quoting degrades gradually instead of going dark.
+  double request_budget = 10000, orders_per_min = 600, pace_h = 6;
+  double bench_fills = 40, bench_s = 3600;
+  double min_day_usd = 500000, max_symbols = 120;
+  string symbols = "all", exclude, ref = "binance";
+  static Config from(const Json& j) {
+    Config c;
+    for (auto& [k, v] : j.items()) c.set(k, v);
+    return c;
+  }
+  void set(const string& k, const Json& v) {
+    for (auto [n, p] : nums())
+      if (k == n) {
+        *p = v.is_string() ? std::stod(v.get<string>()) : v.get<double>();
+        if (!std::isfinite(*p) || *p < 0) throw std::runtime_error("config " + k + " must be finite and >= 0");
+        return;
+      }
+    if (k == "symbols") symbols = v;
+    else if (k == "exclude") exclude = v;
+    else if (k == "ref") ref = v;
+    else throw std::runtime_error("unknown config key " + k);  // a typo in a risk limit must not be silent
+  }
+  vector<std::pair<const char*, double*>> nums() {
+    return {{"quote_usd", &quote_usd}, {"max_pos_usd", &max_pos_usd}, {"max_gross_usd", &max_gross_usd},
+            {"max_net_usd", &max_net_usd}, {"max_loss_usd", &max_loss_usd}, {"maker_bp", &maker_bp},
+            {"taker_bp", &taker_bp}, {"min_edge_bp", &min_edge_bp}, {"vol_mult", &vol_mult},
+            {"horizon_s", &horizon_s}, {"skew", &skew}, {"net_skew", &net_skew}, {"tol_bp", &tol_bp},
+            {"max_sigma_bp", &max_sigma_bp}, {"stale_ms", &stale_ms}, {"warmup_s", &warmup_s}, {"rtt_ms", &rtt_ms},
+            {"request_budget", &request_budget}, {"orders_per_min", &orders_per_min}, {"pace_h", &pace_h}, {"bench_fills", &bench_fills},
+            {"bench_s", &bench_s}, {"min_day_usd", &min_day_usd}, {"max_symbols", &max_symbols}};
+  }
+};
+inline string slurp(const string& path) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) throw std::runtime_error("cannot read " + path);
+  return {std::istreambuf_iterator<char>(f), {}};
+}
