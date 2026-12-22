@@ -51,7 +51,7 @@ curl -s -o /dev/null -w "hyperliquid %{http_code}\n" -H "Content-Type: applicati
 ## 4. Install
 
 ```bash
-git clone https://github.com/armansw/btc-hft-monitor && cd btc-hft-monitor
+git clone https://github.com/armansw/crypto-market-maker && cd crypto-market-maker
 ```
 ```bash
 sudo mm/deploy/install.sh mm/binance.json

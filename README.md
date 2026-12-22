@@ -1,7 +1,15 @@
-# BTC market monitor and paper lab
+# Crypto market maker
 
-**Looking for the market-making platform?** It is in [`mm/`](mm/README.md): record, research, backtest, paper trade and run a market maker on Binance and
-Hyperliquid. It ships without a profitable strategy. The rest of this page describes the older monitor.
+Record markets, research an idea, backtest it, paper trade and run a market maker on Binance and Hyperliquid perpetuals. You bring the alpha:
+**it ships without a profitable strategy**, and [what we tried](mm/FINDINGS.md) is written down with numbers.
+
+* **Start here:** [`mm/README.md`](mm/README.md)
+* **Record your own data:** [rent a server, step by step](mm/deploy/SERVER.md)
+* **License:** free for noncommercial use, [details below](#license)
+
+The rest of this page describes the older BTC monitor in the top folder, where the project began. The platform in `mm/` does not use it.
+
+# The older BTC market monitor and paper lab
 
 Linux C++20, Make, Python 3 with NumPy. Native monitor also requires Boost.Beast, OpenSSL development headers, CA certificates and nlohmann JSON. Tested with GCC 15, Boost 1.90 and nlohmann 3.11.3. No account keys, order API or automated trading.
 
@@ -32,4 +40,4 @@ Require independent holdout performance after measured costs, realistic executio
 ## License
 Source-available, not open source. [PolyForm Noncommercial 1.0.0](LICENSE.md): you may read, run, change and share this for study, research, testing and hobby use, and must pass on the license and the [NOTICE](NOTICE).
 
-Any commercial use needs written permission from the owner first. The owner considers this to include trading real money for profit, running a fund or managed accounts, and selling software, signals or services built on it. To ask, open an issue at https://github.com/armansw/btc-hft-monitor.
+Any commercial use needs written permission from the owner first. The owner considers this to include trading real money for profit, running a fund or managed accounts, and selling software, signals or services built on it. To ask, open an issue at https://github.com/armansw/crypto-market-maker.
