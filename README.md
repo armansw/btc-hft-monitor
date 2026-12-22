@@ -1,5 +1,8 @@
 # BTC market monitor and paper lab
 
+**Looking for the market-making platform?** It is in [`mm/`](mm/README.md): record, research, backtest, paper trade and run a market maker on Binance and
+Hyperliquid. It ships without a profitable strategy. The rest of this page describes the older monitor.
+
 Linux C++20, Make, Python 3 with NumPy. Native monitor also requires Boost.Beast, OpenSSL development headers, CA certificates and nlohmann JSON. Tested with GCC 15, Boost 1.90 and nlohmann 3.11.3. No account keys, order API or automated trading.
 
     make check
@@ -25,3 +28,8 @@ One 0.001 BTC lot, 3 lots maximum, $500 prospective exposure check at submission
 
 ## Capital deployment remains blocked
 Require independent holdout performance after measured costs, realistic execution timing and stress tests. Implement authenticated order lifecycle, fixed-point venue rules, durable idempotency, reconciliation on restart, account-level limits, independent cancel/kill controls and operator alerts. Test disconnects, venue errors and failover in a sandbox before any funded rollout. Never use replay equity as an account balance.
+
+## License
+Source-available, not open source. [PolyForm Noncommercial 1.0.0](LICENSE.md): you may read, run, change and share this for study, research, testing and hobby use, and must pass on the license and the [NOTICE](NOTICE).
+
+Any commercial use needs written permission from the owner first. The owner considers this to include trading real money for profit, running a fund or managed accounts, and selling software, signals or services built on it. To ask, open an issue at https://github.com/armansw/btc-hft-monitor.

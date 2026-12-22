@@ -1,0 +1,5 @@
+pytest
+numpy
+aiohttp
+hyperliquid-python-sdk==0.24.1
+pyarrow

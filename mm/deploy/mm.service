@@ -1,0 +1,29 @@
+[Unit]
+Description=Market maker
+After=network-online.target time-sync.target
+Wants=network-online.target mm-guard.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+User=mm
+# Keys. Owned by root, mode 600: systemd reads it before dropping privileges.
+EnvironmentFile=/etc/mm/env
+# MM_ARGS, set in /etc/mm/env, decides alpha, config and testnet or mainnet.
+ExecStart=/opt/mm/mm live --dir /var/lib/mm/run $MM_ARGS
+Restart=on-failure
+RestartSec=10
+# 3: halted by a risk limit, 4: stopped with open positions. Both need a human.
+RestartPreventExitStatus=3 4
+KillSignal=SIGTERM
+TimeoutStopSec=40
+Nice=-10
+LimitMEMLOCK=infinity
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+StateDirectory=mm
+
+[Install]
+WantedBy=multi-user.target

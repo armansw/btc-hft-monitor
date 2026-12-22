@@ -1,0 +1,17 @@
+{
+  "symbols": "all",
+  "min_day_usd": 5000,
+  "max_symbols": 15,
+  "ref": "none",
+  "quote_usd": 15,
+  "max_pos_usd": 45,
+  "max_gross_usd": 400,
+  "max_net_usd": 200,
+  "max_loss_usd": 20,
+  "min_spread_bp": 0,
+  "max_sigma_bp": 100,
+  "warmup_s": 15,
+  "stale_ms": 15000,
+  "pace_h": 1,
+  "rtt_ms": 600
+}
