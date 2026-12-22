@@ -188,3 +188,9 @@ latency spikes. Treat a backtest as a reason to paper trade, and paper as a reas
 * The install script and services were syntax-checked, not run on a fresh server.
 * Fees paid in BNB are estimated from `maker_bp`. Deposits and withdrawals during the day distort the daily loss figure.
 * Fees, minimum order sizes and limits change. Check them against the exchange's current documentation.
+
+## License
+
+[PolyForm Noncommercial](../LICENSE.md). Research, backtests, paper trading and testnet are free to use. **Trading real money for
+profit, running a fund, or selling anything built on this needs the owner's written permission first**: open an issue on the
+repository. The software comes without warranty, and losses are yours.
