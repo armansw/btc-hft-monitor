@@ -125,10 +125,62 @@ on 2022, never opened before. Top-trader data is missing for 2022, so there the 
 Positive through the LUNA and FTX crashes, but **not passed** either: t of 2 was required, and without the best 10 days 2022 is -31%.
 This rule is what the [paper test](paper/README.md) runs. All public history is now used up, so only new days can decide.
 
+## Collecting funding, hedged
+
+Not HFT: positions last days to weeks. The income has a payer (traders who pay funding to stay long), so it does not depend on
+guessing direction. Signal: mean funding of the past 7 days. Traded once a day.
+
+**Spot long, future short, both on Binance.** 464 coins with a spot market, delisted ones included, 1x short. Returns are on all
+capital: the spot plus half as much again as futures margin. 27 bp per open or close for both legs. Enter above 10% a year, leave
+below 0%, at least $10M traded a day: the steadiest of 12 settings on 2023 and 2024.
+
+| Period | Role | Net per year | At double costs | A day late | Worst day | Pairs held |
+|---|---|---|---|---|---|---|
+| 2023 | choose | +5.9% | +4.2% | +5.2% | -0.07% | 74 |
+| 2024 | choose | +9.3% | +8.4% | +9.0% | -0.05% | 157 |
+| 2025 | judge | +2.5%, t 4.7 | +0.9% | +2.0% | -0.20% | 82 |
+| Jan-Nov 2026 | judge | +2.2%, t 4.1 | +1.1% | +0.9% | -0.27% | 20 |
+
+**Real, and not worth doing now.** Every quarter since 2025 is positive. But the bar set before opening 2025 was about 4% a year, roughly
+what cash earns without exchange risk, and it missed it twice. Holding only BTC and ETH this way, before costs: 5.3%, 8.3%, 3.3%,
+1.8%. It pays when the market is greedy, and that shows in advance in the funding rate.
+
+The first judge run gave -1.1% and +0.3%. That was a simulator error: delisted futures keep a frozen price in the archive, and the
+simulator went on holding spot against them. Fixed for all years with the settings unchanged, so 2025 and 2026 were seen twice.
+Not modelled: failure of the exchange, and the short leg being liquidated in a fast rise if margin is not topped up.
+
+**Short on the exchange that pays more, long on the other.** Binance, Bybit and Hyperliquid, 15 bp per open or close, capital on both sides.
+Settings chosen on June to December 2025 (+9.0% a year, t 6.4). Judged on 2026: **+1.7%, t 0.3, worst day -2.3%, and -2.0% at double costs. No.**
+Funding brought in 11.8%, but price gaps between the exchanges took 6.5%. High funding is often a sign of such a gap: coin H closed
+10 June 2026 at 0.096 on Binance and 0.192 on Bybit (checked in both archives) and closed the gap the next day against the position.
+
+## Using one exchange to predict the other, Binance and Bybit, March 2026
+
+This one is HFT. Trade archives of both exchanges, 40 ms delay between them. The best bid and ask are approximated by the last seller-
+and buyer-initiated trades. A quote fills only when a trade goes through its price. On made-up data where one exchange leads by
+0.5 s the test finds the lead, and without a lead it finds almost none (0.2 to 0.4 bp). Net bp per fill after 60 s, 2 bp maker fee, average
+over coin-days:
+
+| Quote distance | 12 coins of all sizes, 4 March | | 35 coin-days of the wildest coins | |
+|---|---|---|---|---|
+| | on Bybit | on Binance | on Bybit | on Binance |
+| 4 bp | -4.4 | -2.4 | | |
+| 8 bp | -3.6 | -1.7 | -4.5 | -2.2 |
+| 15 bp | -2.2 | -0.1 | -4.3 | -1.4 |
+| 30 bp | | | -3.8 | -0.3 |
+| 60 bp | | | -1.6 | +0.3 (t 0.1) |
+
+* **No.** Quotes here use the more cautious of the two exchanges' prices. That beats ignoring the other exchange by up to about 1 bp in most
+  rows, less than the fee.
+* On Binance the loss is close to the 2 bp fee, so with a zero fee it is about break-even, not a profit.
+* Cutting the delay from 40 to 5 ms gained 0.2 to 0.4 bp on Binance and 1 to 2 bp on Bybit. Still negative.
+* Taking liquidity when the other exchange has moved (the 12 coins, 4 March): -4 to -18 bp per trade at every threshold. Two taker fees cost more than the move.
+* Limits: five days of one month, and no real order books. It rules out a large edge, not a small one.
+
 ## Not tested, in order of promise
 
-1. **Another exchange as predictor** (`refgap`). Needs a server that can reach both venues and a recording. This is the classic
-   edge of small market makers and the one thing the public archive cannot answer.
+1. **Another exchange as predictor, with real order books** (`refgap`). The trade-only test above found no edge at base-tier fees.
+   A recording from a server near both venues, plus a maker rebate, is what could change that. Hyperliquid was not part of that test.
 2. **Quotes 60 bp wide on new listings**, on data not used below, such as Bybit's public trade archive.
 3. **Today's market.** All order-book results are from March 2024, the last month in the archive.
 
