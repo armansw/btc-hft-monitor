@@ -1,16 +1,18 @@
 [Unit]
-Description=Market data recorder, one capture per UTC day
-After=network-online.target
-Wants=network-online.target
+Description=Market data recorder: Hyperliquid, Binance and Bybit on one clock
+After=network-online.target time-sync.target
+Wants=network-online.target time-sync.target
 StartLimitIntervalSec=0
 
 [Service]
 User=mm
-# No keys needed. Ends at 00:00 UTC; systemd then starts the next file.
-ExecStart=/bin/bash -c 'exec /opt/mm/mm record /var/lib/mm/data/$(date -u +%%Y%%m%%dT%%H%%M%%S).mmr --config /etc/mm/config.json --seconds $((86400 - $(date +%%s) %% 86400))'
-ExecStartPre=/bin/mkdir -p /var/lib/mm/data
+# No keys needed. Optional file with RECORD_ARGS (for example --coins 30 or --venues binance,bybit) and MM_ALERT_CMD.
+EnvironmentFile=-/etc/mm/record.env
+ExecStart=/opt/mm/mm collect /var/lib/mm/data $RECORD_ARGS
 Restart=always
-RestartSec=2
+RestartSec=10
+# 5: the disk is nearly full. Free space, then start it again.
+RestartPreventExitStatus=5
 Nice=5
 NoNewPrivileges=yes
 ProtectSystem=strict

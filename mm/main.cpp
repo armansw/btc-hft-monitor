@@ -1,4 +1,5 @@
 #include "binance.hpp"
+#include "collect.hpp"
 #include "hl.hpp"
 #include "run.hpp"
 #include "synth.hpp"
@@ -18,7 +19,11 @@ static std::atomic<int> g_signal{0};
 static const char* USAGE = R"(usage: mm COMMAND [args] [--config FILE] [--set key=value ...]
   universe                            list the perps that would be traded
   ping [--seconds N]                  measure feed and order latency from this machine
-  record FILE [--seconds N]           capture public data for research
+  collect DIR [--venues hyperliquid,binance,bybit] [--coins 60 | --coins BTC,ETH,...] [--seconds N]
+                                      record several venues at once, compressed, new files every day at 00:00 UTC
+  inspect FILE ...                    is this recording complete and usable?
+  join TRADED REFERENCE OUT           add another venue's prices to a capture, for the refgap features
+  record FILE [--seconds N]           capture public data of the configured venue into one file
   backtest FILE [--alpha A] [--json OUT] [--journal OUT] [--block SECONDS]
   features FILE OUT                   export features for model fitting
   synth FILE [--seed N] [--seconds N] [--lag S] [--impact BP] [--n N]   artificial market, for tests only
@@ -42,7 +47,7 @@ struct Args {
 };
 static Args parse(int c, char** v, Json& cfg) {
   static const std::set<string> flags{"mainnet", "testnet", "no-passport", "hold"},
-      valued{"config", "set", "seconds", "alpha", "json", "journal", "block", "seed", "lag", "n", "impact", "dir", "passport", "host"};
+      valued{"config", "set", "seconds", "alpha", "json", "journal", "block", "seed", "lag", "n", "impact", "dir", "passport", "host", "venues", "coins", "rotate", "min-free-gb", "universe"};
   Args a;
   vector<string> sets;
   for (int i = 1; i < c; i++) {
@@ -139,6 +144,69 @@ static int record(const Args& a, const Config& cfg) {
   }
   feed.stop();
   return n ? 0 : 1;
+}
+
+// Runs unattended for months. Exit code 5: the disk is nearly full, and restarting would not help.
+static int collect(const Args& a) {
+  fs::path dir = a.pos.at(1);
+  fs::create_directories(dir);
+  int lock = open((dir / "lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+  if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) throw std::runtime_error("another recorder is using " + dir.string());
+  for (auto& f : vector<fs::directory_entry>(fs::directory_iterator(dir), {}))  // left by a crash. Usable up to its last flush
+    if (f.path().extension() == ".part") fs::rename(f.path(), fs::path(f.path()).replace_extension());
+  std::unique_ptr<Host> test;
+  if (a.has("host")) test = std::make_unique<Host>(a.get("host", ""));
+  std::set<string> venues;
+  std::stringstream list(a.get("venues", "hyperliquid,binance,bybit"));
+  for (string v; std::getline(list, v, ',');) {
+    if (v != "hyperliquid" && v != "binance" && v != "bybit") throw std::runtime_error("unknown venue " + v);
+    venues.insert(v);
+  }
+  auto pick = [&] {
+    Picks all;
+    if (a.has("universe")) {
+      Json j = Json::parse(slurp(a.get("universe", "")));
+      for (auto& v : venues) for (auto& s : j.at(v)) all[v].push_back(s), all[v].back().px = s.at("px");
+    } else for (auto& v : venues) try { all[v] = venue_universe(v, test.get()); }
+      catch (const std::exception& e) { throw std::runtime_error(v + ": " + e.what()); }
+    return match_coins(all, a.get("coins", "60"));
+  };
+  double min_free = std::stod(a.get("min-free-gb", "5")) * 1e9;
+  auto full = [&] { return double(fs::space(dir).available) < min_free; };
+  if (full()) { alert("recorder not started: less than " + a.get("min-free-gb", "5") + " GB free"); return 5; }
+  i64 rotate = i64(std::stod(a.get("rotate", "86400")) * SEC), end = now_us() + i64(std::stod(a.get("seconds", "1e9")) * SEC);
+  Picks picks = pick();
+  auto now = std::make_unique<Session>(dir, picks, test.get());
+  i64 next = (now_us() / rotate + 1) * rotate, report = 0, said = 0;
+  std::map<string, bool> silent;
+  auto nap = [] { std::this_thread::sleep_for(std::chrono::milliseconds(100)); };
+  int code = 0;
+  while (!g_signal && now_us() < end) {
+    nap();
+    now->check();
+    if (now_us() >= next) {  // the new files start before the old ones end: a few seconds twice rather than missing
+      next = (now_us() / rotate + 1) * rotate;
+      try { picks = pick(); } catch (const std::exception& e) { alert(string("recorder keeps yesterday's coins: ") + e.what()); }
+      auto fresh = std::make_unique<Session>(dir, picks, test.get());
+      for (i64 by = now_us() + 30 * SEC; !g_signal && !fresh->ready() && now_us() < by;) nap(), now->check(), fresh->check();
+      now->close();
+      now = std::move(fresh);
+    }
+    if (now_us() < report) continue;
+    report = now_us() + 10 * SEC;
+    Json st = {{"t", now_us() / SEC}, {"free_gb", std::round(double(fs::space(dir).available) / 1e8) / 10}};
+    for (auto& t : now->tracks) {
+      double age = double(now_us() - t->heard) / SEC;
+      st["venues"][t->venue] = {{"file", t->path.filename()}, {"up", t->feed->up()}, {"connections", t->feed->conns.size()}, {"symbols", picks[t->venue].size()},
+                                {"events", t->events.load()}, {"mb", t->bytes / 1000000}, {"silent_s", std::round(age * 10) / 10}, {"bad_messages", t->feed->bad.load()}};
+      if (bool s = age > 60; s != silent[t->venue]) silent[t->venue] = s, alert("recorder: " + t->venue + (s ? " has been silent for a minute" : " is back"));
+    }
+    write_atomic(dir / "status.json", st.dump(1));
+    if (now_us() - said > 60 * SEC) said = now_us(), std::cerr << st.dump() << std::endl;
+    if (full()) { alert("recorder stopped: less than " + a.get("min-free-gb", "5") + " GB free"); code = 5; break; }
+  }
+  now->close();
+  return code;
 }
 
 // Latency as the strategy experiences it. feed: exchange timestamp to our receipt (needs a synced clock).
@@ -385,6 +453,13 @@ int main(int argc, char** argv) try {
     return 0;
   }
   if (c == "record") return record(a, cfg);
+  if (c == "collect") return collect(a);
+  if (c == "join") { Reader x(a.pos.at(1)), y(a.pos.at(2)); return join_captures(x, y, a.pos.at(3)); }
+  if (c == "inspect") {
+    bool bad = a.pos.size() < 2;
+    for (size_t i = 1; i < a.pos.size(); i++) bad |= !inspect(a.pos[i]).empty();
+    return bad;
+  }
   if (c == "paper" || c == "live") return trade(a, cfg, raw, c == "live");
   if (c == "ping") return ping(a, cfg);
   if (c == "guard") return guard(a, cfg);

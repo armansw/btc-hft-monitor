@@ -91,6 +91,7 @@ struct Market {
         if (ok()) basis.add(e.t, 300 * SEC, std::log(ref / mid()));
         return ok();
       }
+      case Ev::Gap: if (e.side < 0) last = 0; return false;  // stale until the next quote, so orders are pulled
       case Ev::Ctx: oracle = e.bid[0].px; funding = e.ask[0].px; return ok();
     }
     return false;

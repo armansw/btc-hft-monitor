@@ -26,13 +26,13 @@ inline i64 now_us() {
 
 struct Lvl { double px = 0, sz = 0; };
 constexpr int DEPTH = 5;
-enum class Ev : uint8_t { Book = 1, Bbo, Trade, Ref, Ctx };
+enum class Ev : uint8_t { Book = 1, Bbo, Trade, Ref, Ctx, Gap };
 struct Event {
   i64 t = 0;  // local receive time
   i64 x = 0;  // exchange time
   uint16_t sym = 0;
   Ev type = Ev::Book;
-  int8_t side = 0;  // Trade only: aggressor, +1 buy, -1 sell
+  int8_t side = 0;  // Trade: aggressor, +1 buy, -1 sell. Gap: -1 a connection carrying this symbol was lost, +1 it is back
   uint8_t nb = 0, na = 0;
   // Book/Bbo/Ref: levels. Trade: bid[0]={px,sz}. Ctx: bid[0]={oracle,mark}, ask[0]={funding rate, next settlement in epoch
   // seconds; 0 means every full hour}.
@@ -46,6 +46,7 @@ struct Sym {
   // Fixed venue grid (Binance). Zero: Hyperliquid's significant-figure rule with 10^-sz_dec lots.
   double tick = 0, lot = 0;
   double min_usd = 10;
+  double px = 0;  // rough price when the universe was loaded, to tell apart different coins with one ticker. Not recorded
   bool is_btc() const { return name == "BTC" || name == "BTCUSDT"; }
 };
 inline void to_json(Json& j, const Sym& s) {

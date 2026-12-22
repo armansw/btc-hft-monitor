@@ -3,7 +3,7 @@
     python3 mm/import_binance.py out.mmr --day 2024-03-20 --symbols BTC,LINK,CRV [--cache DIR]
 
 Quotes and trades are real tick data from data.binance.vision. Binance stopped publishing top-of-book files after
-2024-03-30, so newer days can only come from `mm record`. The archive holds the touch only: `imb5` equals `imb1`,
+2024-03-30, so newer days can only come from `mm collect`. The archive holds the touch only: `imb5` equals `imb1`,
 and funding, premium and the reference gap are zero.
 
 Arrival times are the venue's own publish times, including its delays in fast markets. Trades carry no publish

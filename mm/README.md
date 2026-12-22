@@ -6,7 +6,7 @@ The same engine code runs in backtest, paper and live.
 
 ```
 Binance archive ─> import_binance.py ─┐
-live market ─────> mm record ─────────┴─> *.mmr ─> research.py ─> alpha ─> arena.py ─> passport.json ─> mm live --mainnet
+live market ─────> mm collect ────────┴─> *.mmr ─> research.py ─> alpha ─> arena.py ─> passport.json ─> mm live --mainnet
                                                    (or write one)          (evidence gate)
 ```
 
@@ -19,7 +19,7 @@ whether you have.
 No account, keys or server needed. Ubuntu 24.04, GCC 13+, 16 GB RAM.
 
 ```bash
-sudo apt install g++ make python3-pip python3-venv libboost-dev nlohmann-json3-dev libsecp256k1-dev libsimdjson-dev libssl-dev
+sudo apt install g++ make python3-pip python3-venv libboost-dev nlohmann-json3-dev libsecp256k1-dev libsimdjson-dev libzstd-dev libssl-dev
 ```
 ```bash
 python3 -m venv ~/mm-venv && . ~/mm-venv/bin/activate && pip install -r mm/tests/requirements.txt
@@ -79,8 +79,7 @@ The public archive ends in March 2024, so it can teach you but never earn a pass
    ```bash
    sudo mm/deploy/install.sh mm/binance.json
    ```
-3. **Record** at least 7 days. A new file starts every midnight UTC in `/var/lib/mm/data`. Watch the disk: plan for
-   10 GB or more a day with many symbols.
+3. **Record** at least 7 days, see [Recording three exchanges at once](#recording-three-exchanges-at-once).
    ```bash
    sudo systemctl enable --now mm-record
    ```
@@ -103,6 +102,36 @@ The public archive ends in March 2024, so it can teach you but never earn a pass
    sudo systemctl enable --now mm mm-guard
    ```
    Status is in `/var/lib/mm/run/status.json`, logs in `journalctl -u mm`. Raise `quote_usd` slowly.
+
+## Recording three exchanges at once
+
+`mm collect` records Hyperliquid, Binance and Bybit perpetuals in one process, so all three share one clock. No keys needed.
+
+```bash
+mm/mm collect data
+```
+
+* **What:** best bid and ask, five book levels, trades, mark price and funding of the 60 most traded coins listed on at least two of the three. Choose
+  with `--coins 30`, `--coins BTC,ETH,PEPE` or `--venues binance,bybit`. 1000PEPEUSDT, kPEPE and SHIB1000USDT style names are matched, and
+  different coins that share a ticker are told apart by price.
+* **Files:** one per exchange and UTC day, such as `binance-20261222T000000.mmr.zst`. New files start before the old ones end, so midnight leaves no
+  hole but a few seconds twice. An unfinished file ends in `.part`.
+* **Disk:** about 6 GB a day, measured over one calm minute with 60 coins. Plan for more. It stops, with an alert, when less than 5 GB
+  are free. Move finished files away daily, for example with `aws s3 mv data s3://BUCKET --recursive --exclude "*" --include "*.zst"`.
+* **Is it healthy?** `data/status.json` is rewritten every 10 seconds. `MM_ALERT_CMD` is called when an exchange goes silent for a minute.
+
+Check every file before you use it. It lists missing coins, lost connections, delays and a wrong clock:
+```bash
+mm/mm inspect data/*.zst
+```
+To ask whether one exchange predicts another, add the second one's prices to the first one's capture:
+```bash
+mm/mm join data/bybit-20261222T000000.mmr.zst data/binance-20261222T000000.mmr.zst bybit-with-binance.mmr.zst
+```
+The result works like any capture in `research.py` and `arena.py`, with the gap between the two in the feature `refgap`. Set the traded exchange's own
+fees and your measured `rtt_ms` in the config. **Limit:** `refgap` can trade live only on Hyperliquid with Binance as reference. Other pairs are research only for now.
+
+The place matters. From one city, the exchanges are different distances away, and `inspect` shows the delay to each. Record where you would trade.
 
 ## Two servers: failover, not load balancing
 
@@ -183,7 +212,9 @@ latency spikes. Treat a backtest as a reason to paper trade, and paper as a reas
 * **No order has filled on a real exchange yet.** Both gateways pass the same tests against mock exchanges with
   signature checks, disconnects, lost messages, crashes and failover. On the real testnets, Hyperliquid recognises our signatures and
   Binance's order endpoint answers. Finish step 6 before step 7.
-* No Bybit. Its API refuses the development machine's location, so a gateway could not be checked even once.
+* No trading on Bybit, only recording. Its order API refuses the development machine's location, so a gateway could not be checked even once.
+* The recorder was run for minutes against all three live exchanges, not for days. The lists of coins from Binance and Bybit were only tested
+  against a mock, because both refuse this machine there.
 * USDT-margined and cross-margin perpetuals only. No spot, no hedging across venues.
 * The install script and services were syntax-checked, not run on a fresh server.
 * Fees paid in BNB are estimated from `maker_bp`. Deposits and withdrawals during the day distort the daily loss figure.

@@ -181,6 +181,7 @@ over coin-days:
 
 1. **Another exchange as predictor, with real order books** (`refgap`). The trade-only test above found no edge at base-tier fees.
    A recording from a server near both venues, plus a maker rebate, is what could change that. Hyperliquid was not part of that test.
+   `mm collect` makes that recording and `mm join` prepares it for research.
 2. **Quotes 60 bp wide on new listings**, on data not used below, such as Bybit's public trade archive.
 3. **Today's market.** All order-book results are from March 2024, the last month in the archive.
 

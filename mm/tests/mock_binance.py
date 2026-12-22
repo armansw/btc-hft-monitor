@@ -113,7 +113,7 @@ class Venue:
     async def rest(self, req):
         path, p = req.path, dict(req.query)
         if path == '/fapi/v1/time': return dict(serverTime=ms())
-        if path == '/fapi/v1/ticker/24hr': return [dict(symbol=c, quoteVolume='9000000') for c in COINS]
+        if path == '/fapi/v1/ticker/24hr': return [dict(symbol=c, quoteVolume='9000000', lastPrice=str(COINS[c][2])) for c in COINS]
         if path == '/fapi/v1/exchangeInfo':
             return dict(symbols=[dict(symbol=c, status='TRADING', contractType='PERPETUAL', marginAsset='USDT', filters=[
                 dict(filterType='PRICE_FILTER', tickSize=f(t)), dict(filterType='LOT_SIZE', stepSize=f(l)),
