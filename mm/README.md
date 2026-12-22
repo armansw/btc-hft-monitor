@@ -79,7 +79,8 @@ The public archive ends in March 2024, so it can teach you but never earn a pass
    ```bash
    sudo mm/deploy/install.sh mm/binance.json
    ```
-3. **Record** at least 7 days, see [Recording three exchanges at once](#recording-three-exchanges-at-once).
+3. **Record** at least 7 days, see [Recording three exchanges at once](#recording-three-exchanges-at-once). First server?
+   [Rent one step by step](deploy/SERVER.md).
    ```bash
    sudo systemctl enable --now mm-record
    ```
@@ -216,7 +217,7 @@ latency spikes. Treat a backtest as a reason to paper trade, and paper as a reas
 * The recorder was run for minutes against all three live exchanges, not for days. The lists of coins from Binance and Bybit were only tested
   against a mock, because both refuse this machine there.
 * USDT-margined and cross-margin perpetuals only. No spot, no hedging across venues.
-* The install script and services were syntax-checked, not run on a fresh server.
+* The install script was run on Ubuntu 24.04 in a container, without systemd. The services were syntax-checked only.
 * Fees paid in BNB are estimated from `maker_bp`. Deposits and withdrawals during the day distort the daily loss figure.
 * Fees, minimum order sizes and limits change. Check them against the exchange's current documentation.
 

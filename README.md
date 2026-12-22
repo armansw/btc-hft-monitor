@@ -1,5 +1,8 @@
 # BTC market monitor and paper lab
 
+**Looking for the market-making platform?** It is in [`mm/`](mm/README.md): record, research, backtest, paper trade and run a market maker on Binance and
+Hyperliquid. It ships without a profitable strategy. The rest of this page describes the older monitor.
+
 Linux C++20, Make, Python 3 with NumPy. Native monitor also requires Boost.Beast, OpenSSL development headers, CA certificates and nlohmann JSON. Tested with GCC 15, Boost 1.90 and nlohmann 3.11.3. No account keys, order API or automated trading.
 
     make check
