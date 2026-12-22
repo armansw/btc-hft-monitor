@@ -32,7 +32,7 @@ make -C mm mm check
 
 Run everything from the repository root.
 
-1. **Record.** Several days, one file per day.
+1. **Record.** Several days, one file per day, about 3 GB per day for 71 symbols.
    ```bash
    mm/mm record day1.mmr --config mm/config.json --seconds 86400
    ```
@@ -112,6 +112,20 @@ What decides whether this makes money, in order:
 3. **Latency.** Set `rtt_ms` to what you measure from your own server: feed delay plus order round trip.
    This matters more than anything done inside this process. Microseconds in the engine do not.
 4. **Volume.** Outside the top few coins, daily volume is small. Edge times achievable share caps income.
+
+### First real measurement
+
+One hour, 22 December 2026, 07:57 to 08:57 UTC, 71 symbols, shipped config, 600 ms round trip:
+
+| Alpha | Fills | Volume | Net PnL | Edge at fill | Markout 1 s | Markout 30 s |
+|---|---|---|---|---|---|---|
+| none | 184 | $2,724 | -$0.74 | +1.9 bp | -4.1 bp | -6.0 bp |
+| example.so | 149 | $2,210 | +$2.07 | +1.9 bp | -3.4 bp | -6.1 bp |
+
+Markouts are before fees. The PnL is noise: the markouts say every fill was, on average, on the wrong side
+within a second. Both fail the gate. Linear models fitted on 70% of this hour showed no usable signal on the
+other 30%. Binance data was unavailable from the test machine, so the reference gap remains untested.
+An alpha has to recover roughly the markout plus the fee, or avoid the fills that cause it.
 
 ## What the simulator does and does not know
 
