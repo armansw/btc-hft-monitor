@@ -1,7 +1,7 @@
 # Alpha hunt log
 
 What has been tried, on real data, and what happened. Nothing here is a live result. No strategy below has earned a passport.
-The best lead, going against the crowd, is in a [paper test](paper/README.md) since 23 December 2026.
+The best lead is quoting 100 bp wide on new listings, not yet proven. Going against the crowd is in a [paper test](paper/README.md) since 23 December 2026.
 Read it before spending time on the same idea. Fees assumed: 2 bp maker, 5 bp taker (Binance base tier). 10 ms order latency.
 
 ## Order-book strategies, Binance, March 2024
@@ -92,6 +92,23 @@ Rule and pass mark were written down first: `min_edge_bp` 60, `rtt_ms` 50, `tol_
 * 40 bp wide loses at any fee: -3.1 bp at base fees, -1.8 bp at zero.
 * 2026 has few coins because most new contracts are stocks. The coins were picked by name, before any result.
 * Small: about $14,000 over four years at these order sizes. Larger orders were not tested.
+
+### 100 bp wide, judged on Binance
+
+Picked after seeing Bybit, so it got its own rule and pass mark first. Trades only, April 2024 to November 2026, 390 coins, maker 0, taker 2 bp.
+
+| Listed in | Coins | Net per dollar traded | t by coin | t by month |
+|---|---|---|---|---|
+| Apr-Dec 2024 | 106 | +34.2 bp | 2.3 | 1.7 |
+| Jan-Jun 2025 | 115 | +11.6 bp | 1.5 | 1.6 |
+| Jul-Dec 2025 | 124 | +15.0 bp | 1.4 | 1.2 |
+| Jan-Nov 2026 | 45 | +16.1 bp | 3.0 | 3.4 |
+| All | 390 | +16.0 bp | 2.3 | **1.9** |
+
+* **Not passed, by a hair:** t by month had to exceed 2. Positive in every period, also without the best three coins, and at base fees (+14.3 bp, t 1.9 and 1.7).
+* It did not fade on Binance. On Bybit the same quotes lost slightly in 2026, so the two exchanges disagree about the present.
+* One coin made $1,820 of the $4,652. $60 orders, $180 at most per coin.
+* 150 bp was weaker (t 0.8). All public listing history is now used for this idea. Only listings from here on can decide.
 
 ## Smaller screens, Binance, 15-minute candles
 
@@ -240,7 +257,7 @@ the spread at 2 bp. All 24 settings lost at 20 ms reaction time, the best -0.84 
 1. **Another exchange as predictor, with real order books** (`refgap`). The trade-only test above found no edge at base-tier fees.
    A recording from a server near both venues, plus a maker rebate, is what could change that. Hyperliquid was not part of that test.
    `mm collect` makes that recording and `mm join` prepares it for research.
-2. **Quotes 100 bp wide on new listings.** Held up longest on Bybit, but as a side variant. Being judged on Binance.
+2. **Quotes 100 bp wide on new listings**, on listings after December 2026. The best lead in this log. It needs a paper test, then real fills.
 3. **Today's market.** All order-book results are from March 2024, the last month in the archive.
 
 The one-off scripts behind this log are not in the repository. The method is described closely enough to repeat it.
