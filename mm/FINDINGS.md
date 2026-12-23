@@ -61,7 +61,7 @@ matches by 6 to 7 ms (median), so on that feed 1 ms could not be reached by anyo
 
 * **Not passed at any speed:** t above 2 and 8 of 10 days up were both required. 10 ms missed by one day. Speed makes no visible difference here.
 * Small: $49 to $88 in ten days at $60 an order.
-* With no message limit this sent about 460,000 to 2.3 million orders a day for some 1,500 fills a day. Real venues restrict that.
+* With no message limit this sent about 400,000 to 2.3 million orders a day for some 1,500 fills a day. Real venues restrict that.
 * Our first tuning run said faster was worse. It ordered events by publish time, which pulls a trade and its own quote change apart. Use
   `--clock exchange` in the importer for delays below 10 ms.
 * Top of book only, two months of 2024, one linear model. It says nothing about taking liquidity or about today.
