@@ -26,6 +26,46 @@ fills can tell which is closer, so compare your first live fills with a backtest
 **Why it is hard.** Over seconds, the predictable move is 1 to 3 bp. A base-tier account pays 2 bp per fill and
 receives the fills others did not want.
 
+## What speed is worth, Binance, January and February 2024
+
+For readers who already have the speed and the fees. Real top of book and trades, BTC LINK INJ ATOM AAVE FET CRV. A fair price per coin, linear in size imbalance,
+order flow and recent moves, was fitted on three January days. Settings were tuned on two more and frozen. Judged once on ten February days. $60 orders, zero maker fee,
+no message limit. "Delay" is everything from a match at the exchange to our order being live. The archive's publish times lag the
+matches by 6 to 7 ms (median), so on that feed 1 ms could not be reached by anyone. It is a limit case.
+
+**Tight quotes, right at the predicted price. Only the speed differs:**
+
+| Total delay | Queue at newly formed levels | Net per dollar traded = maker rebate needed to break even | Days up |
+|---|---|---|---|
+| 1 ms | first | -0.54 bp | 0 of 10 |
+| 1 ms | last | -0.68 bp | 0 of 10 |
+| 5 ms | last | -0.78 bp | 0 of 10 |
+| 10 ms | last | -0.83 bp | 0 of 10 |
+| 20 ms | last | -0.85 bp | 0 of 10 |
+| 50 ms | last | -0.89 bp | 0 of 10 |
+
+* Speed and queue position together are worth 0.35 bp per dollar traded. Real, steady on every step, and not enough: at 1 ms the price still moves
+  0.7 to 0.8 bp against us within a second of a fill. The likely reason is orders that sweep the level, which nobody can outrun.
+* The table is about this fair price. A better one shifts every row, and that is where a firm's own signal goes.
+
+**Wide quotes, 8 bp from the predicted price**, each tuned for its speed:
+
+| Total delay | Zero fee | t by day | Days up | 2 bp fee |
+|---|---|---|---|---|
+| 1 ms, last in queue | +0.74 bp | 1.6 | 8 of 10 | -0.60 bp |
+| 1 ms, first in queue | +0.63 bp | 1.3 | 7 of 10 | -0.68 bp |
+| 5 ms | +0.78 bp | 1.5 | 8 of 10 | -1.60 bp |
+| 10 ms | +0.96 bp | 2.4 | 7 of 10 | -0.33 bp |
+| 20 ms (tuned to 4 bp wide) | -0.68 bp | -2.7 | 3 of 10 | -2.21 bp |
+| 50 ms | +0.58 bp | 1.8 | 7 of 10 | -0.67 bp |
+
+* **Not passed at any speed:** t above 2 and 8 of 10 days up were both required. 10 ms missed by one day. Speed makes no visible difference here.
+* Small: $49 to $88 in ten days at $60 an order.
+* With no message limit this sent about 460,000 to 2.3 million orders a day for some 1,500 fills a day. Real venues restrict that.
+* Our first tuning run said faster was worse. It ordered events by publish time, which pulls a trade and its own quote change apart. Use
+  `--clock exchange` in the importer for delays below 10 ms.
+* Top of book only, two months of 2024, one linear model. It says nothing about taking liquidity or about today.
+
 ## Slow strategies, Binance, 2023 to November 2026
 
 15-minute candles of 919 USDT perpetuals including delisted ones. Universe: the 60 most traded, chosen daily from past volume.
