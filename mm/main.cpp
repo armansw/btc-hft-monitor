@@ -31,6 +31,7 @@ static const char* USAGE = R"(usage: mm COMMAND [args] [--config FILE] [--set ke
   live [--alpha A] [--seconds N]      real orders on testnet
   live --mainnet --passport FILE      real money. --no-passport skips the evidence check
   live ... --hold                     after a halt keep running, idle, until run/HALTED is deleted (for failover)
+  paper|live ... --low-latency E,N    never sleep: the engine occupies CPU E and the network CPU N completely. Needs 4 CPUs
   guard [--mainnet]                   separate watchdog: cancels all orders if `live` stops responding
   flatten [--mainnet]                 cancel all orders and close all positions
 alpha A: none, weights.json or plugin.so. Files are written to --dir (default ./run).
@@ -47,7 +48,7 @@ struct Args {
 };
 static Args parse(int c, char** v, Json& cfg) {
   static const std::set<string> flags{"mainnet", "testnet", "no-passport", "hold"},
-      valued{"config", "set", "seconds", "alpha", "json", "journal", "block", "seed", "lag", "n", "impact", "dir", "passport", "host", "venues", "coins", "rotate", "min-free-gb", "universe"};
+      valued{"config", "set", "seconds", "alpha", "json", "journal", "block", "seed", "lag", "n", "impact", "dir", "passport", "host", "venues", "coins", "rotate", "min-free-gb", "universe", "low-latency"};
   Args a;
   vector<string> sets;
   for (int i = 1; i < c; i++) {
@@ -109,8 +110,9 @@ struct Queue {
   std::mutex m;
   std::condition_variable cv;
   vector<Msg> v;
+  std::atomic<bool> any{false};
   void push(Msg x) {
-    { std::lock_guard g(m); v.push_back(std::move(x)); }
+    { std::lock_guard g(m); v.push_back(std::move(x)); any.store(true, std::memory_order_release); }
     cv.notify_one();
   }
   void take(vector<Msg>& out, int ms) {
@@ -118,6 +120,26 @@ struct Queue {
     std::unique_lock g(m);
     cv.wait_for(g, std::chrono::milliseconds(ms), [&] { return !v.empty(); });
     std::swap(out, v);
+    any = false;
+  }
+  void poll(vector<Msg>& out) {  // never sleeps
+    out.clear();
+    if (!any.load(std::memory_order_acquire)) return relax();
+    std::lock_guard g(m);
+    std::swap(out, v);
+    any = false;
+  }
+};
+// From receiving a message to having acted on it, orders signed and handed to the connection. Microseconds.
+struct Reaction {
+  vector<i64> v;
+  size_t n = 0;
+  void add(i64 us) { if (v.size() < 4096) v.push_back(us); else v[n++ % 4096] = us; }
+  Json report() const {
+    if (v.empty()) return nullptr;
+    auto s = v;
+    std::sort(s.begin(), s.end());
+    return {{"median", s[s.size() / 2]}, {"p99", s[s.size() * 99 / 100]}};
   }
 };
 
@@ -271,8 +293,18 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
     if (fs::exists(dir / "HALTED")) throw std::runtime_error("previous session halted: " + slurp(dir / "HALTED") + "Investigate, then delete " + (dir / "HALTED").string());
     if (a.has("mainnet")) check_passport(a, cfg, raw, alpha);
   }
+  int cpu = -1, net_cpu = -1;
+  if (a.has("low-latency")) {
+    string s = a.get("low-latency", "");
+    int have = int(sysconf(_SC_NPROCESSORS_ONLN)), used = 0;
+    if (sscanf(s.c_str(), "%d,%d%n", &cpu, &net_cpu, &used) != 2 || used != int(s.size()) || cpu == net_cpu || cpu < 0 || net_cpu < 0 || cpu >= have || net_cpu >= have)
+      throw std::runtime_error("--low-latency needs two different CPU numbers below " + std::to_string(have) + ", such as 2,3");
+    if (have < 4) throw std::runtime_error("--low-latency needs at least 4 CPUs: two are kept busy and the rest of the system needs its own");
+  }
   Hosts host = venue(a, cfg);
   auto syms = universe(host, cfg);
+  std::unique_ptr<Spinner> spin;  // must outlive every connection
+  if (cpu >= 0) spin = std::make_unique<Spinner>(net_cpu);
   Queue q;
   std::unique_ptr<Sim> sim;
   std::unique_ptr<Live> hl;
@@ -325,10 +357,20 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
   bool told = false;
   vector<Msg> batch;
   auto deliver = [&](const Report& r) { eng.on_report(r); };
+  Reaction react;
+  vector<i64> came;
+  i64 idle = 0;
+  if (spin) pin(cpu);  // only now: threads started earlier would have inherited it
   while (true) {
-    q.take(batch, 20);
+    if (spin) {
+      q.poll(batch);
+      if (batch.empty() && now_us() - idle < MS) continue;  // timers need a look once a millisecond
+      idle = now_us();
+    } else q.take(batch, 20);
+    came.clear();
     for (auto& m : batch) {
       if (auto* e = std::get_if<Event>(&m)) {
+        came.push_back(e->t);
         last = e->t = std::max(e->t, last);
         if (sim) {
           sim->on_event(*e);
@@ -356,6 +398,7 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
     }
     eng.on_timer(now_us());
     if (hl) hl->flush();
+    if (!came.empty()) { i64 done = now_us(); for (i64 t : came) react.add(done - t); }
     if (fs::exists(dir / "STOP")) eng.halt("STOP file");
     if (eng.halted && !told) {
       told = true;
@@ -367,7 +410,7 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
       next = now + SEC;
       Json r = eng.report();
       r["t"] = now / SEC; r["mode"] = live ? a.has("mainnet") ? "mainnet" : "testnet" : "paper";
-      r["feeds_up"] = feed->up(); r["feeds"] = feed->conns.size(); r["bad_messages"] = feed->bad.load();
+      r["feeds_up"] = feed->up(); r["feeds"] = feed->conns.size(); r["bad_messages"] = feed->bad.load(); r["reaction_us"] = react.report();
       write_atomic(dir / "status.json", r.dump(1));
       fflush(journal.get());
       static int k = 0;
@@ -394,7 +437,7 @@ static int trade(const Args& a, Config cfg, const Json& raw, bool live) {
       if (p) alert("position left open: " + syms[size_t(s)].name + " " + wire(p) + ". Run `mm flatten` to close."), rc = rc ? rc : 4;
   }
   Json r = eng.report();
-  r["t"] = now_us() / SEC; r["mode"] = "stopped";
+  r["t"] = now_us() / SEC; r["mode"] = "stopped"; r["reaction_us"] = react.report();
   write_atomic(dir / "status.json", r.dump(1));
   std::cout << r.dump(1) << std::endl;
   if (live && eng.halted && a.has("hold")) hold();
