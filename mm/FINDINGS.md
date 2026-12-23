@@ -71,6 +71,37 @@ unfilled ratio reaches 99% once they pass a 10-minute order count (10,000, lower
 **Shorting new coins after a day.** The typical coin falls, but a few multiply and take it all back. The variant chosen from 12
 (hold from day 1 to day 7, 50% stop): +2.4% per trade in 2023-24, +1.5% in 2025, -0.1% in 2026 (45 trades). No.
 
+## New listings, Bybit, first two calendar days, 2023 to December 2026
+
+The 60 bp lead from Binance, judged on Bybit's public trade archive, never opened for this before. 623 coins, delisted ones included, stocks out.
+Rule and pass mark were written down first: `min_edge_bp` 60, `rtt_ms` 50, `tol_bp` 10, `skew` 0, $60 orders, $180 at most per coin.
+
+| Listed in | Coins | 60 bp, base fees | 60 bp, zero fees | t by coin, zero fees | 100 bp, zero fees (side variant) |
+|---|---|---|---|---|---|
+| 2023 | 119 | +8.1 bp | +8.8 bp | 5.1 | +30.4 bp |
+| 2024 | 213 | +12.4 bp | +12.7 bp | 4.2 | +36.4 bp |
+| 2025 | 240 | +0.8 bp | +2.3 bp | 2.0 | +16.3 bp |
+| 2026 | 52 | -12.0 bp | -9.6 bp | -1.4 | -3.4 bp |
+| All | 623 | +4.6 bp | +5.7 bp | 4.0 (2.8 by month) | +23.3 bp |
+
+* **Not passed.** It met every condition but one: profit in each year. 2026 lost.
+* The strongest result in this log all the same. It holds without the best three coins, and on the 358 coins not listed on
+  Binance within three days (+8.7 bp, t 4.4), which are independent of where the idea came from.
+* **It faded.** 60 bp by half-year from July 2024: +16.0, +6.5, -1.8, -9.6, -9.5 bp. That is what competition does to an edge.
+* One coin, SKR, made $1,429 of the $2,212 lost in 2026. Without it 2026 still loses. The tail is part of the strategy.
+* 40 bp wide loses at any fee: -3.1 bp at base fees, -1.8 bp at zero.
+* 2026 has few coins because most new contracts are stocks. The coins were picked by name, before any result.
+* Small: about $14,000 over four years at these order sizes. Larger orders were not tested.
+
+## Smaller screens, Binance, 15-minute candles
+
+24 variants on 2023 to 2025, the 60 most traded coins, gross gain per dollar traded.
+
+* Reversing the last 15 minutes, also after volume spikes or extreme moves, or against aggressive buyers: under 1 bp, and several flip in 2025. No, even without fees.
+* After a big BTC move, the coins that lagged catch up: +7.7, +2.8, +4.9 bp a trade, but the average day of 2025 is negative. Few events. Unproven.
+* One hour before funding, short the coins with high funding and long the negative ones: +3.4, +0.6, +2.6 bp. Judged once on 2026: +2.1 bp, t 0.7, and
+  -3.2 bp without the best 10 events. **No.**
+
 ## Going against the crowd, Binance, 2023 to November 2026
 
 Binance publishes the share of accounts that are long in each coin. Each day at 01:00 UTC: hold the 60 most traded coins, long those
@@ -209,7 +240,7 @@ the spread at 2 bp. All 24 settings lost at 20 ms reaction time, the best -0.84 
 1. **Another exchange as predictor, with real order books** (`refgap`). The trade-only test above found no edge at base-tier fees.
    A recording from a server near both venues, plus a maker rebate, is what could change that. Hyperliquid was not part of that test.
    `mm collect` makes that recording and `mm join` prepares it for research.
-2. **Quotes 60 bp wide on new listings**, on data not used below, such as Bybit's public trade archive.
+2. **Quotes 100 bp wide on new listings.** Held up longest on Bybit, but as a side variant. Being judged on Binance.
 3. **Today's market.** All order-book results are from March 2024, the last month in the archive.
 
 The one-off scripts behind this log are not in the repository. The method is described closely enough to repeat it.
