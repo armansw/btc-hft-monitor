@@ -172,10 +172,37 @@ over coin-days:
 
 * **No.** Quotes here use the more cautious of the two exchanges' prices. That beats ignoring the other exchange by up to about 1 bp in most
   rows, less than the fee.
-* On Binance the loss is close to the 2 bp fee, so with a zero fee it is about break-even, not a profit.
+* On Binance the loss is close to the 2 bp fee. The zero-fee case got its own test, below.
 * Cutting the delay from 40 to 5 ms gained 0.2 to 0.4 bp on Binance and 1 to 2 bp on Bybit. Still negative.
 * Taking liquidity when the other exchange has moved (the 12 coins, 4 March): -4 to -18 bp per trade at every threshold. Two taker fees cost more than the move.
 * Limits: five days of one month, and no real order books. It rules out a large edge, not a small one.
+
+## The same at zero fees, April to November 2026
+
+Suppose we had the best fee tier: 0 bp for resting orders. 16 dates (5th and 20th of each month), 10 coins a day drawn at random from the 100 most traded on
+Binance, 152 usable coin-days. The rule and the pass mark were written down first.
+
+**Simple test: passed, narrowly.** Quote on Binance 15 bp from the more cautious of both exchanges' prices, 40 ms between them, value after
+60 s at the mid price: +1.33 bp per fill, t by date 2.8, 12 of 16 dates positive. At 4 bp: -0.8. At 30 bp: +4.5.
+
+**Full simulation: failed.** Same days, with $100 orders, partial fills, position limits, exits by resting orders and, after a time limit, by crossing
+the spread at 2 bp. All 24 settings lost at 20 ms reaction time, the best -0.84 bp per dollar traded. No setting deserved the
+16 fresh dates reserved for it, so those stay unopened. The simple test gave away the exit for free and assumed a 5 ms reaction.
+
+**Speed decides.** Quotes at 30 bp, exits at 15 bp, net per dollar traded, t by date in brackets:
+
+| Reaction time | Using both exchanges | Binance alone |
+|---|---|---|
+| 1 ms | +1.5 bp (1.0) | +2.2 bp (1.4) |
+| 5 ms | -0.2 bp (-0.3) | -0.5 bp (-1.1) |
+| 20 ms | -0.8 bp (-1.8) | -1.4 bp (-2.4) |
+| 50 ms | -1.2 bp (-2.5) | -1.9 bp (-2.3) |
+
+* The 1 ms row is a hint, not a result: not significant, seen while searching, and as fine as the archive's own clock (1 ms on Binance).
+* So a zero fee is not enough. It would take a zero fee **and** about 1 ms from trade to updated quote, next to the exchange.
+* **Taking liquidity** when the other exchange has moved loses 3 to 8 bp per trade at 40 ms even with zero fees. The spread alone costs more than the move.
+* On Bybit, following Binance with only 5 ms between them would earn up to +19 bp per trade, and at 40 ms most of it is gone. As far as we
+  know the two run in Tokyo and Singapore, where light in a cable needs about 25 ms. Not reachable.
 
 ## Not tested, in order of promise
 
