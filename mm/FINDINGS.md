@@ -66,6 +66,28 @@ matches by 6 to 7 ms (median), so on that feed 1 ms could not be reached by anyo
   `--clock exchange` in the importer for delays below 10 ms.
 * Top of book only, two months of 2024, one linear model. It says nothing about taking liquidity or about today.
 
+## Fair price given a fill, 3 seconds ahead, Binance, January to March 2024
+
+A model of the plain price move ignores that we are filled mostly when it is about to turn against us. This one predicts the value of an order at the
+best bid or ask 3 s after it fills, or says that it is not worth placing. Boosted trees, 41 inputs (order flow and returns over 0.1 to 60 s, queue sizes, volatility, BTC as leader),
+one model per coin, LINK INJ ATOM AAVE FET CRV. Zero maker fee, 10 ms total delay, last in the queue, $100 orders. Fitted on 10 days, tuned on 5, frozen, then judged once on ten March
+days never opened for these coins.
+
+| | Value of a fill after 3 s | Net per dollar traded | Days up |
+|---|---|---|---|
+| Always quoting the touch, ten March days | -1.13 bp | -1.14 bp (-$53,169) | 0 of 10 |
+| Model, five tuning days | +0.60 bp | +3.37 bp (+$87) | 5 of 5 |
+| **Model, ten March days** | **-0.13 bp** (predicted +0.43) | **+0.04 bp (+$4), t 0.2** | 6 of 10 |
+
+* **Not passed: break-even.** t above 2 and 8 of 10 days up were required.
+* What it does well is saying no. It places orders for 0.2% of the volume of the always-quoting version and avoids practically the whole loss.
+* No model can have a positive expectation at every moment. On the tuning days, only 0 to 2% of the fills had one.
+* **Calibration does not carry over.** On the tuning days predictions matched outcomes closely. In March, which was faster and more volatile, they were about 0.55 bp too optimistic,
+  as large as the edge itself.
+* A stricter threshold (0.5 bp) gave +0.47 bp, t 1.0. Without shedding positions +2.4 bp, t 1.9, but the fills themselves were worth only +0.08 bp, so that is luck with positions.
+  2 ms delay: -0.24 bp. 50 ms: -0.58 bp. The linear version: -0.31 bp.
+* Not tried: refitting every day, quotes away from the touch, full depth, more coins, a second exchange.
+
 ## Slow strategies, Binance, 2023 to November 2026
 
 15-minute candles of 919 USDT perpetuals including delisted ones. Universe: the 60 most traded, chosen daily from past volume.
