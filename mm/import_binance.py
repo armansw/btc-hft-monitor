@@ -8,6 +8,9 @@ and funding, premium and the reference gap are zero.
 
 Arrival times are the venue's own publish times, including its delays in fast markets. Trades carry no publish
 time and get the delay of the quote before them. Add your network and order latency through rtt_ms.
+With --clock exchange they are the matching times instead. The publish delay differs from message to message, so on the
+publish clock a trade and the quote it moved can lie milliseconds apart, a gap that punishes a very fast simulated
+trader for nothing. rtt_ms must then also cover the publish delay (6 to 7 ms in January 2024).
 Stamps are in milliseconds, so of several quotes published in one millisecond only the last is kept.
 """
 import argparse, json, pathlib, struct, urllib.error, urllib.request, zipfile
@@ -76,6 +79,8 @@ def main():
     p.add_argument('--day', required=True)
     p.add_argument('--symbols', required=True, help='BTC is worth including: it is the market factor')
     p.add_argument('--cache', type=pathlib.Path, default=pathlib.Path('archive'))
+    p.add_argument('--clock', choices=['publish', 'exchange'], default='publish',
+                   help='exchange: order events by when they happened. Needed to compare delays below 10 ms')
     a = p.parse_args()
     a.cache.mkdir(exist_ok=True)
     syms, blocks = [], []
@@ -85,12 +90,12 @@ def main():
                                                     'transaction_time', 'event_time'])
         tr = fetch('aggTrades', s, a.day, a.cache, ['price', 'quantity', 'transact_time', 'is_buyer_maker'])
         by = np.argsort(q.pop('update_id'), kind='stable')
-        e = q['event_time'][by]
+        e = q['transaction_time' if a.clock == 'exchange' else 'event_time'][by]
         by = by[np.append(e[1:] != e[:-1], True)]
         by = by[(q['best_bid_price'][by] > 0) & (q['best_ask_price'][by] > 0)]  # before trading opens, sides are empty
         q = {k: v[by] for k, v in q.items()}
         x = np.maximum.accumulate(q['transaction_time']) * 1000
-        t = np.maximum.accumulate(np.maximum(q['event_time'] * 1000, x))
+        t = x if a.clock == 'exchange' else np.maximum.accumulate(np.maximum(q['event_time'] * 1000, x))
         b = pack(2, i, t, x, 0, 1, 1, q['best_bid_price'], q['best_bid_qty'], q['best_ask_price'], q['best_ask_qty'])
         tx = np.maximum.accumulate(tr['transact_time']) * 1000
         j = np.maximum(np.searchsorted(x, tx, 'right') - 1, 0)
