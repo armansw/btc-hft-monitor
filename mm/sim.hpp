@@ -13,7 +13,8 @@ struct Sim : Gateway {
   // shown: size last displayed at our price. traded: volume printed there since then.
   struct Rest { Order o; double ahead = 0; i64 since = 0; double shown = 0, traded = 0; };
   struct Msg { i64 due; bool is_cancel; Order o; };
-  struct Top { Lvl bid[DEPTH], ask[DEPTH]; int nb = 0, na = 0; i64 x = 0, full = 0; };
+  // born: when the best bid and ask last improved, so that everybody had to queue there anew.
+  struct Top { Lvl bid[DEPTH], ask[DEPTH]; int nb = 0, na = 0; i64 x = 0, full = 0, born[2] = {-SEC, -SEC}; };
   Config cfg;
   vector<Top> top;
   vector<vector<Rest>> rest;
@@ -57,6 +58,7 @@ struct Sim : Gateway {
     const Lvl* own = o.side > 0 ? t.bid : t.ask;
     int depth = o.side > 0 ? t.nb : t.na;
     for (int i = 0; i < depth; i++) if (own[i].px == o.px) x.ahead = own[i].sz;
+    if (depth && own[0].px == o.px && m.due - t.born[o.side < 0] <= 2 * MS) x.ahead *= 1 - std::min(1., cfg.queue_front);
     // Deeper than we can see: the queue is unknown, so only a trade through the price fills us.
     if (depth && o.side * (own[depth - 1].px - o.px) > 0) x.ahead = 1e300;
     r.push_back(x);
@@ -92,6 +94,7 @@ struct Sim : Gateway {
       Top& t = top[e.sym];
       if (e.x < t.x) return;
       t.x = e.x;
+      double was[2] = {t.nb ? t.bid[0].px : 1e300, t.na ? t.ask[0].px : 0};
       if (e.type == Ev::Book) {
         std::copy_n(e.bid, DEPTH, t.bid); std::copy_n(e.ask, DEPTH, t.ask);
         t.nb = e.nb; t.na = e.na; t.full = e.x;
@@ -100,6 +103,8 @@ struct Sim : Gateway {
         if (e.nb) splice(t.bid, t.nb, e.bid[0], 1);
         if (e.na) splice(t.ask, t.na, e.ask[0], -1);
       }
+      if (t.nb && t.bid[0].px != was[0]) t.born[0] = t.bid[0].px > was[0] ? now : -SEC;
+      if (t.na && t.ask[0].px != was[1]) t.born[1] = t.ask[0].px < was[1] ? now : -SEC;
       for (size_t i = 0; i < r.size();) {
         const Order& o = r[i].o;
         bool crossed = o.side > 0 ? t.na && t.ask[0].px <= o.px : t.nb && t.bid[0].px >= o.px;

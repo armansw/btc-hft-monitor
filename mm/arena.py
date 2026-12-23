@@ -55,8 +55,9 @@ def main():
     a = p.parse_args()
     config = json.loads(pathlib.Path(a.config).read_text())
     rtt = float(config.get('rtt_ms', 600))
-    if float(config.get('queue_credit', 0)) > 0:
-        raise SystemExit('queue_credit must be 0 here: evidence needs the pessimistic queue')
+    for k in ('queue_credit', 'queue_front'):
+        if float(config.get(k, 0)) > 0:
+            raise SystemExit(k + ' must be 0 here: evidence needs the pessimistic queue')
 
     # Refuse to score a model on its own training data.
     for alpha in a.alphas:

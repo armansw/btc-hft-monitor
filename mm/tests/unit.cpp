@@ -98,6 +98,19 @@ static void queue_credit() {  // cancellations behind and ahead of us cannot be 
     CHECK(near(q, credit ? 2 : 0));
   }
 }
+static void queue_front() {  // only a level that has just formed, only for whoever gets there at once
+  for (double rtt : {1., 5.}) for (double front : {0., 1.}) for (bool improved : {true, false}) {
+    Config c; c.rtt_ms = rtt; c.queue_front = front;
+    Sim s(c, 1);
+    s.on_event(book(1 * SEC, improved ? 99.98 : 100, 100.01, 10));
+    s.on_event(book(2 * SEC, 99.99, 100.01, 10));
+    s.place({1, 0, 1, 99.99, 5});
+    s.on_event(trade(2 * SEC + i64(rtt * MS), -1, 99.99, 4));
+    double q = 0;
+    for (auto& r : s.out) if (r.kind == Report::Fill) q += r.sz;
+    CHECK(near(q, front && rtt == 1 && improved ? 4 : 0));
+  }
+}
 struct Rig {
   Fake gw; Engine e; i64 t = 1000 * SEC;
   static Config cfg() { Config c; c.warmup_s = 2; c.vol_mult = 0; return c; }
@@ -195,6 +208,6 @@ static void own_quotes() {  // a lone improver must not outbid itself
   CHECK(r.gw.cancelled.empty());
 }
 int main(int, char** v) {
-  signing(v[1]); rounding(); fixed_grid(); funding(); simulator(); queue_credit(); order_state(); limits(); own_quotes();
+  signing(v[1]); rounding(); fixed_grid(); funding(); simulator(); queue_credit(); queue_front(); order_state(); limits(); own_quotes();
   std::cout << "unit ok\n";
 }

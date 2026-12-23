@@ -125,6 +125,9 @@ struct Config {
   // Simulator only. Share of cancellations ahead of us that is credited, assuming they are spread evenly over
   // the queue. 0 is pessimistic and what the evidence gate uses, 1 is the common textbook assumption.
   double queue_credit = 0;
+  // Simulator only. "What if we are the fastest?" The share of the queue we are ahead of when our order reaches a price
+  // level within 2 ms of that level forming. 0: always last in line. 1: first in line. An assumption, not evidence.
+  double queue_front = 0;
   double request_budget = 10000, orders_per_min = 600, pace_h = 6;
   double bench_fills = 40, bench_s = 3600;
   double min_day_usd = 500000, max_symbols = 120;
@@ -159,7 +162,7 @@ struct Config {
             {"taker_bp", &taker_bp}, {"min_edge_bp", &min_edge_bp}, {"vol_mult", &vol_mult},
             {"horizon_s", &horizon_s}, {"skew", &skew}, {"net_skew", &net_skew}, {"tol_bp", &tol_bp},
             {"min_spread_bp", &min_spread_bp}, {"max_sigma_bp", &max_sigma_bp}, {"stale_ms", &stale_ms}, {"warmup_s", &warmup_s}, {"rtt_ms", &rtt_ms},
-            {"request_budget", &request_budget}, {"orders_per_min", &orders_per_min}, {"pace_h", &pace_h}, {"queue_credit", &queue_credit}, {"bench_fills", &bench_fills},
+            {"request_budget", &request_budget}, {"orders_per_min", &orders_per_min}, {"pace_h", &pace_h}, {"queue_credit", &queue_credit}, {"queue_front", &queue_front}, {"bench_fills", &bench_fills},
             {"bench_s", &bench_s}, {"min_day_usd", &min_day_usd}, {"max_symbols", &max_symbols}};
   }
 };
