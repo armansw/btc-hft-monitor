@@ -57,7 +57,30 @@ def wait(p, t=40):
 
 
 def test_session(rig):
-    out, err = wait(rig.popen('live', '--seconds', '24', '--set', 'pace_h=0.1', '--set', 'tol_bp=0.2'), 60)
+    session(rig)
+
+
+@pytest.mark.skipif((os.cpu_count() or 1) < 4, reason='needs 4 CPUs')
+@VENUES
+def test_low_latency_session(tmp_path, venue):
+    # Same faults, same guarantees, but nothing ever sleeps.
+    rig = Rig(tmp_path, True, venue)
+    rig.faults = True
+    try:
+        r = session(rig, '--low-latency', '2,3')
+        assert 0 < r['reaction_us']['median'] <= r['reaction_us']['p99']
+    finally:
+        rig.venue.kill()
+
+
+@pytest.mark.parametrize('cpus', ['2', '2,2', '2,9999', '-1,2', '2,3x', 'a,b'])
+def test_low_latency_refuses_bad_cpus(cpus, tmp_path):
+    r = subprocess.run([MM, 'paper', '--dir', tmp_path / 'r', '--low-latency', cpus], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 1 and 'two different CPU numbers' in r.stderr
+
+
+def session(rig, *extra):
+    out, err = wait(rig.popen('live', '--seconds', '24', '--set', 'pace_h=0.1', '--set', 'tol_bp=0.2', *extra), 60)
     r, v = json.loads(out), rig.debug()
     print(v, '\n', err)
     assert v['bad'] == [] and v['open'] == 0
@@ -73,6 +96,7 @@ def test_session(rig):
         assert v['drops'] >= 2
     f = subprocess.run(rig.args('flatten'), env=rig.env, capture_output=True, text=True, timeout=30)
     assert f.returncode == 0, f.stderr
+    return r
     assert not any(rig.debug()['pos'].values())
 
 

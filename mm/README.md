@@ -151,6 +151,28 @@ What helps is a standby. Run a Consul cluster (3 small nodes, outside the tradin
 
 To scale up, split coins or strategies across **separate accounts**, one instance each, with their own `--dir`.
 
+## Low-latency mode
+
+A sleeping thread takes tens of microseconds to wake up, at three points between a quote and our order. With `--low-latency E,N` nothing sleeps: the
+engine runs on CPU `E` and all network connections on CPU `N`, both permanently at 100%. It needs at least 4 CPUs.
+
+```bash
+mm/mm paper --config mm/binance.json --alpha mm/alphas/mine.json --low-latency 2,3
+```
+
+`reaction_us` in `run/status.json` is the time from receiving a message to having acted on it, orders signed included. **Compare it with and without the
+option on your own server.** On a 4-CPU cloud machine against the mock exchanges the median went from about 45 to 3 microseconds. The slowest 1% stayed
+at 100 to 400 in both modes. Keeping Linux off the two CPUs should help there, but was not measured:
+
+```bash
+sudo mm/deploy/low-latency.sh 2,3 && sudo reboot
+```
+
+`low-latency.sh off` undoes it. For the service, add `--low-latency 2,3` to `MM_ARGS` in `/etc/mm/env`.
+
+**What to expect:** steadier timing, not profit. The way to the exchange takes hundreds to tens of thousands of microseconds, so choose the server first
+(`mm ping`). Do not lower `rtt_ms` because of this mode.
+
 ## Risk controls
 
 | Control | Behaviour |

@@ -3,6 +3,9 @@
 #pragma once
 #include "types.hpp"
 #include <atomic>
+#include <cstring>
+#include <pthread.h>
+#include <sched.h>
 #include <boost/asio.hpp>
 #include <boost/asio/ssl.hpp>
 #include <boost/beast.hpp>
@@ -20,6 +23,59 @@ namespace http = beast::http;
 namespace ws = beast::websocket;
 using Tcp = net::ip::tcp;
 using Tls = beast::ssl_stream<beast::tcp_stream>;
+
+// Low-latency mode. A sleeping thread takes tens of microseconds to wake, so two threads never sleep: the engine, and this
+// one, which polls every connection. Each keeps one CPU core at 100%.
+inline void relax() {
+#if defined(__x86_64__)
+  __builtin_ia32_pause();
+#elif defined(__aarch64__)
+  __asm__ volatile("yield");
+#endif
+}
+inline void pin(int cpu) {  // -1: any
+  cpu_set_t s;
+  CPU_ZERO(&s);
+  if (cpu >= 0) CPU_SET(cpu, &s);
+  else for (int i = 0; i < CPU_SETSIZE; i++) CPU_SET(i, &s);
+  if (int e = pthread_setaffinity_np(pthread_self(), sizeof s, &s)) throw std::runtime_error("cannot use CPU " + std::to_string(cpu) + ": " + strerror(e));
+}
+class Spinner {
+ public:
+  inline static Spinner* active = nullptr;  // when set, connections started from then on are polled here
+  explicit Spinner(int cpu) : cpu_(cpu), th_([this] { run(); }) { active = this; }
+  ~Spinner() { active = nullptr; end_ = true; th_.join(); }
+  void add(net::io_context* io) { change([&] { ios_.push_back(io); }); }
+  void remove(net::io_context* io) { change([&] { std::erase(ios_, io); }); }  // `io` does not run any more once this returns
+  // The name resolver starts a thread of its own, which would inherit our core and fight us for it.
+  static void about_to_start_thread() { if (loose_ && !*loose_) *loose_ = true, pin(-1); }
+
+ private:
+  inline static thread_local bool* loose_ = nullptr;
+  int cpu_;
+  std::mutex m_;
+  std::atomic<int> waiting_{0};
+  std::atomic<bool> end_{false};
+  vector<net::io_context*> ios_;
+  std::thread th_;  // last: starts running at once
+  template <class F> void change(F f) {
+    waiting_++;
+    { std::lock_guard g(m_); f(); }
+    waiting_--;
+  }
+  void run() {
+    bool loose = false;
+    loose_ = &loose;
+    try { pin(cpu_); } catch (const std::exception& e) { std::cerr << "WARN " << e.what() << std::endl; }
+    while (!end_) {
+      while (waiting_ && !end_) std::this_thread::yield();  // the lock is almost never free otherwise
+      std::lock_guard g(m_);
+      for (auto* io : ios_) io->poll();
+      if (loose) { loose = false; try { pin(cpu_); } catch (const std::exception&) {} }
+      relax();
+    }
+  }
+};
 
 struct Host {
   string name, port = "443";
@@ -48,6 +104,7 @@ inline net::awaitable<void> connect_tls(Tls& s, Host h) {
   while (!proxy.empty() && proxy.back() == '/') proxy.pop_back();
   Host target = proxy.empty() ? h : Host(proxy);
   Tcp::resolver res(ex);
+  Spinner::about_to_start_thread();
   auto eps = co_await res.async_resolve(target.name, target.port, net::use_awaitable);
   co_await tcp.async_connect(eps, net::use_awaitable);
   tcp.socket().set_option(Tcp::no_delay(true));
@@ -114,9 +171,11 @@ class Ws {
   ~Ws() { stop(); }
   void start() {
     net::co_spawn(io_, loop(), net::detached);
-    th_ = std::thread([this] { io_.run(); });
+    if ((spin_ = Spinner::active)) spin_->add(&io_);
+    else th_ = std::thread([this] { io_.run(); });
   }
   void stop() {
+    if (spin_) std::exchange(spin_, nullptr)->remove(&io_);
     if (!th_.joinable()) return;
     net::post(io_, [this] { io_.stop(); });
     th_.join();
@@ -131,6 +190,7 @@ class Ws {
   net::io_context io_;
   net::ssl::context ctx_;
   std::thread th_;
+  Spinner* spin_ = nullptr;
   std::shared_ptr<Stream> s_;
   std::deque<string> q_;
   bool writing_ = false;
