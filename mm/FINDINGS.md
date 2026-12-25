@@ -1,7 +1,7 @@
 # Alpha hunt log
 
 What has been tried, on real data, and what happened. Nothing here is a live result. No strategy below has earned a passport.
-The best lead is quoting 100 bp wide on new listings, not yet proven. Going against the crowd is in a [paper test](paper/README.md) since 23 December 2026.
+The best lead is quoting 100 bp wide on new listings, not yet proven. It is in a [paper test](paper/README.md) from 26 December 2026, going against the crowd since 23 December.
 Read it before spending time on the same idea. Fees assumed: 2 bp maker, 5 bp taker (Binance base tier). 10 ms order latency.
 
 ## Order-book strategies, Binance, March 2024
